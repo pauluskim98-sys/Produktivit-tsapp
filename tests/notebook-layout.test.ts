@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNotebookLayout, defaultTodoTab, initialNotebookSession, notebookColumnKey, notebookFeatures, updateWeeklyNotebookLayout, weeklyNotebookLayout } from "../lib/notebook-layout.ts";
 import { notebookColumnParent } from "../lib/notebook.ts";
-import { isJournalKey, journalFieldKey, journalFieldsFor, journalLayoutKey, journalMoodKey, readJournalMood } from "../lib/journal-layout.ts";
+import { decisionSticker, isJournalKey, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPlacedKey, journalStickerKey, readJournalMood, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
 import { parkedNoteTag } from "../lib/planner-day.ts";
 
 test("fresh notebooks start with diary, calendar week, then a checklist", () => {
@@ -120,8 +120,20 @@ test("journal page overrides do not affect later dates; later defaults can also 
   assert.deepEqual(journalFieldsFor(notes,"2026-11-24"),[]);
   assert.deepEqual(journalFieldsFor(notes,"2026-11-26"),[first,second]);
   assert.deepEqual(journalFieldsFor(notes,"2026-11-27"),[second,first]);
+  assert.deepEqual(journalFutureFieldsFor(notes,"2026-11-27"),[first,second]);
   assert.deepEqual(journalFieldsFor(notes,"2026-11-28"),[first,second]);
   assert.deepEqual(journalFieldsFor(notes,"2026-12-02"),[]);
+});
+
+test("journal stickers have separate reusable, per-day and notebook storage",()=>{
+  const sticker={id:crypto.randomUUID(),title:"Ideen",color:"#b7d9f5",parent:decisionSticker.id};
+  assert.deepEqual(readJournalStickers(JSON.stringify([decisionSticker,sticker,{...sticker,color:"invalid"}])),[sticker]);
+  assert.deepEqual(readPlacedStickers(JSON.stringify([sticker.id,17,"invalid"])),[sticker.id]);
+  assert.ok(isJournalKey(journalStickerKey));
+  assert.ok(isJournalKey(journalHeftKey(sticker.id)));
+  assert.ok(isJournalKey(journalPlacedKey("2026-11-27")));
+  assert.equal(isJournalKey(journalPlacedKey("2026-02-31")),false);
+  assert.equal(isJournalKey(journalHeftKey("invalid")),false);
 });
 
 test("journal notes use separate date-validated storage keys",()=>{

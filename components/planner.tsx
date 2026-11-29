@@ -528,7 +528,6 @@ export default function Planner() {
   const [picked, setPicked] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null),
     [query, setQuery] = useState("");
-  const [prioritySearch,setPrioritySearch]=useState(false);
   const [settings, setSettings] = useState(false),
     [newOpen, setNewOpen] = useState(false),
     [dark, setDark] = useState(false);
@@ -741,7 +740,7 @@ export default function Planner() {
     if(!keepMode)setSelectionMode(false);
   });
   const [editGroup, setEditGroup] = useState<string[]>([]);
-  const [accent, setAccent] = useState("midnight");
+  const [accent, setAccent] = useState("green");
   const backView = useViewHistory(
     {
       anchor,
@@ -803,9 +802,8 @@ export default function Planner() {
         setSelectedIds([]);
         setPicked(null);
         event.preventDefault();
-      } else if (query || prioritySearch) {
+      } else if (query) {
         setQuery("");
-        setPrioritySearch(false);
         event.preventDefault();
       } else if (storageOpen) {
         closeStorage();
@@ -1022,7 +1020,7 @@ export default function Planner() {
         ? stored === "dark"
         : window.matchMedia("(prefers-color-scheme: dark)").matches,
     );
-    const accentValue = localStorage.getItem("raum-accent") || "midnight";
+    const accentValue = localStorage.getItem("raum-accent") || "green";
     setAccent(accentValue);
     document.documentElement.dataset.accent = accentValue;
     if ("serviceWorker" in navigator)
@@ -1212,7 +1210,6 @@ export default function Planner() {
         setSettings(false);
         setNewOpen(false);
         setQuery("");
-        setPrioritySearch(false);
       }
       if (planning) {
         if (e.key === "Escape") setPlanning(false);
@@ -2581,10 +2578,10 @@ export default function Planner() {
             }} renderFeature={(id,close)=><LifeInbox key={id} featureTab={id} todos={state.todos} events={state.events}
               anchor={anchor} onAdd={inboxAdd} onOpen={(taskId)=>{close();setSelected(taskId);}} onPriority={()=>{}}/>}/>
               </div>
-              <CalendarSearch inputRef={searchRef} query={query} onQuery={setQuery} important={prioritySearch}
-                onImportant={setPrioritySearch} todos={state.todos} events={state.events} connections={state.connections}
+              <CalendarSearch inputRef={searchRef} query={query} onQuery={setQuery}
+                todos={state.todos} events={state.events} connections={state.connections}
                 onOpen={(result:CalendarSearchResult)=>{
-                  setQuery("");setPrioritySearch(false);
+                  setQuery("");
                   if(result.day){
                     setAnchor(result.day);setMobileDay(result.day);setDatePreview(null);setOverview("day");
                     const source=result.event?.connectionId ?? "lifemap";
@@ -3478,10 +3475,14 @@ function DayNote({day,value,onOpenNote,onSave}:{
   day:string;value:string;onOpenNote:()=>void;onSave:(text:string)=>Promise<void>;
 }) {
   const {text,setText,flush,error}=useAutosaveText(value,onSave,`lifemap-day-header:${day}`);
-  return <div className="day-note">
+  const field=useRef<HTMLTextAreaElement>(null);
+  return <div className="day-note" onClick={event=>{
+    event.stopPropagation();
+    if(event.target===event.currentTarget)field.current?.focus();
+  }}>
     <button className="day-note-week" type="button" aria-label={`Tagesnotizen für ${day} öffnen`}
-      title="Tagesnotizen im Notepad öffnen" onClick={onOpenNote}><FileText size={14}/></button>
-    <textarea className="day-note-inline" rows={1} aria-label={`Kalendernotiz für ${day}`} value={text}
+      title="Tagesnotizen im Notepad öffnen" onClick={event=>{event.stopPropagation();onOpenNote();}}><FileText size={13}/></button>
+    <textarea ref={field} className="day-note-inline" rows={1} aria-label={`Kalendernotiz für ${day}`} value={text}
       maxLength={400} onChange={event=>setText(event.target.value)} onBlur={()=>void flush()}
       onKeyDown={event=>{
         if(event.nativeEvent.isComposing || event.key!=="Enter" || event.shiftKey)return;
@@ -4980,8 +4981,8 @@ function Settings({
           <fieldset className="theme-picker">
             <legend>Gesamtdesign</legend>
             {[
-              ["midnight", "Tintenblau"],
               ["green", "Salbei"],
+              ["midnight", "Tintenblau"],
               ["blue", "Ozean"],
               ["purple", "Lavendel"],
               ["orange", "Aprikose"],

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { periodRange } from "@/lib/calendar-interactions";
 import { moodColors, moodLabels, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
@@ -9,7 +9,7 @@ import type { NotePreferences } from "@/lib/note-todos";
 import PlannerNotepad, { readNoteLines, serializeNoteLines } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
-import { journalFieldKey, journalFieldsFor, journalLayoutKey, journalMoodKey, journalPageKey, readJournalLayout, type JournalField } from "@/lib/journal-layout";
+import { decisionSticker, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPlacedKey, journalStickerKey, readJournalLayout, readJournalMood, readJournalStickers, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
 import NotebookMoodPicker from "./notebook-mood";
 import { sliceNoteRuns } from "@/lib/note-format";
 
@@ -18,10 +18,11 @@ const stickerColors=["#f5da85","#f4b7ad","#c9e1bb","#b7d9f5","#d9c4ec"];
 const blankSurface=(target:Element)=>target.matches(".notebook-journal,.journal-header,.journal-body,.journal-page,.journal-stickers,.journal-results");
 
 const dateLabel = (date:string) => parseDate(date).toLocaleDateString("de-DE");
+const stickerDragType="application/x-lifemap-journal-sticker";
 
-
-function JournalEditor({value,date,preferences,save,dateControls}: {
+function JournalEditor({value,date,preferences,save,dateControls,mood,sections}: {
   value:string;date:string;preferences:NotePreferences;dateControls:ReactNode;save:(text:string)=>Promise<void>;
+  mood:ReactNode;sections:ReactNode;
 }) {
   const headedValue=useMemo(()=>{
     const [first,...rest]=readNoteLines(value);
@@ -50,8 +51,21 @@ function JournalEditor({value,date,preferences,save,dateControls}: {
     selection?.addRange(caret);
   }}>
     <PlannerNotepad value={text} onChange={setText} onBlur={flush} preferences={{...preferences,size:preferences.size+3}}
-      label={`Tagebuch am ${dateLabel(date)}`} compact titled titleTrailing={dateControls}/>
+      label={`Tagebuch am ${dateLabel(date)}`} compact titled titleTrailing={dateControls} afterTitle={mood} afterText={sections}/>
     {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function JournalMoodRow({date,value,save}:{
+  date:string;value?:NotebookMood;save:(text:string)=>Promise<void>;
+}) {
+  const {text,setText,flush,error}=useAutosaveText(JSON.stringify(value ?? null),save,`lifemap-journal-mood-draft:${date}`);
+  const current=readJournalMood(date,text);
+  return <div className="journal-mood-row">
+    <NotebookMoodPicker day={date} value={current} onSave={mood=>setText(JSON.stringify(mood))}/>
+    {current && <textarea aria-label="Warum diese Stimmung?" placeholder="Weil …" rows={1} maxLength={6000}
+      value={current.reason} onChange={event=>setText(JSON.stringify({...current,reason:event.target.value}))} onBlur={()=>void flush()}/>}
+    {error && <span role="alert">{error}</span>}
   </div>;
 }
 
@@ -59,16 +73,18 @@ function JournalFieldEditor({field,value,noteKey,onSave}:{
   field:JournalField;value:string;noteKey:string;onSave:(key:string,value:string)=>Promise<void>;
 }) {
   const {text,setText,flush,error}=useAutosaveText(value,text=>onSave(noteKey,text),`lifemap-${noteKey}-draft`);
-  return <label className="journal-custom-field">
+  const decision=field.id===decisionSticker.id;
+  return <label className="journal-section-field" data-section-id={field.id} data-written={!!text.trim()}>
     <strong>{field.title}</strong>
-    <textarea rows={3} value={text} maxLength={10000} onChange={event=>setText(event.target.value)} onBlur={()=>void flush()}/>
+    <textarea rows={1} aria-label={field.title} placeholder={decision?"Was entscheide ich? Welche Optionen habe ich? Warum entscheide ich mich so?":undefined}
+      value={text} maxLength={10000} onChange={event=>setText(event.target.value)} onBlur={()=>void flush()}/>
     {error && <span role="alert">{error}</span>}
   </label>;
 }
 
-function JournalLayoutEditor({fields,onChange,onSave,busy}:{
+function JournalLayoutEditor({fields,onChange,onSave,onSticker,busy}:{
   fields:JournalField[];onChange:(fields:JournalField[])=>void;
-  onSave:(scope:"day"|"future")=>void;busy:boolean;
+  onSave:(scope:"day"|"future")=>void;onSticker:(field:JournalField)=>void;busy:boolean;
 }) {
   const dragged=useRef<string|null>(null);
   const [drop,setDrop]=useState<string|null>(null);
@@ -81,7 +97,7 @@ function JournalLayoutEditor({fields,onChange,onSave,busy}:{
   }
   return <section className="journal-layout-preview" aria-label="Vorschau für das Seitenlayout">
     <h3>Seitenlayout</h3>
-    <div className="journal-layout-fixed"><strong>Stimmung</strong><span>Eintrag</span></div>
+    <div className="journal-layout-fixed"><strong>Titel</strong><span>Stimmung</span><span>Eintrag</span></div>
     {fields.map((field,index)=><div key={field.id} className="journal-layout-field" data-drop={drop===field.id}
       onDragOver={event=>{if(dragged.current && dragged.current!==field.id){event.preventDefault();setDrop(field.id);}}}
       onDrop={event=>{event.preventDefault();if(dragged.current)move(dragged.current,index);setDrop(null);dragged.current=null;}}>
@@ -95,6 +111,8 @@ function JournalLayoutEditor({fields,onChange,onSave,busy}:{
         <button type="button" aria-label="Feld nach unten" disabled={index===fields.length-1} onClick={()=>move(field.id,index+1)}><ArrowDown size={14}/></button>
         <button type="button" aria-label="Feld entfernen" onClick={()=>onChange(fields.filter(item=>item.id!==field.id))}><Trash2 size={14}/></button>
       </div>
+      <button className="secondary-button" type="button" disabled={!field.title.trim()}
+        onClick={()=>onSticker(field)}>Als Sticker speichern</button>
       <div className="journal-layout-field-paper" aria-hidden="true"/>
     </div>)}
     <button className="secondary-button" type="button" disabled={fields.length>=30}
@@ -116,6 +134,8 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
 }) {
   const [query,setQuery]=useState("");
   const [section,setSection]=useState<"page"|"week"|"month"|"moods"|"lessons">("page");
+  const [openHeft,setOpenHeft]=useState<string|null>(null);
+  const [stickerField,setStickerField]=useState<JournalField|null>(null);
   const [layoutDraft,setLayoutDraft]=useState<JournalField[]|null>(null);
   const [savingLayout,setSavingLayout]=useState(false);
   useEffect(()=>setLayoutDraft(null),[date]);
@@ -132,6 +152,17 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
   const stickerForm=useRef<HTMLFormElement>(null);
   const skipBlankClick=useRef(false);
   const journal=useRef<HTMLElement>(null);
+  const inlineMenu=useRef<HTMLDetailsElement>(null);
+  const closeInlineMenu=()=>{if(inlineMenu.current)inlineMenu.current.open=false;};
+  useEffect(()=>{
+    if(!embedded)return;
+    const dismiss=(event:PointerEvent)=>{
+      if(event.target instanceof Element && !inlineMenu.current?.contains(event.target) && !event.target.closest(".color-popup"))
+        closeInlineMenu();
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    return ()=>document.removeEventListener("pointerdown",dismiss,true);
+  },[embedded]);
   const clickTimer=useRef<number|undefined>(undefined);
   useEffect(()=>{
     if(embedded)return;
@@ -194,8 +225,11 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
         /^\d{4}-\d{2}-\d{2}$/.test(item.date) && periodRange(item.date)):[]) as Bookmark[];
     } catch {return [];}
   },[notes]);
+  const sectionStickers=useMemo(()=>[decisionSticker,...readJournalStickers(notes[journalStickerKey])],[notes]);
+  const activeHeft=sectionStickers.find(item=>item.id===openHeft);
+  const placedStickers=readPlacedStickers(notes[journalPlacedKey(date)]);
   const pages=useMemo(()=>Object.entries(notes).flatMap(([key,content])=>{
-    if(!content || key==="journal-bookmarks" || key.startsWith("journal-layout:") || key.startsWith("journal-mood:") || key.startsWith("note-folder:") || key.startsWith("day-header:"))return [];
+    if(!content || key==="journal-bookmarks" || key===journalStickerKey || key.startsWith("journal-sections:") || key.startsWith("journal-layout:") || key.startsWith("journal-mood:") || key.startsWith("note-folder:") || key.startsWith("day-header:"))return [];
     const lines=readNoteLines(content);
     const text=lines.flatMap(line=>[line.heading,line.text,line.mood?.reason,line.lesson?.text]).filter(Boolean).join(" ").trim();
     return text?[{key,date:key.match(/\d{4}-\d{2}-\d{2}$/)?.[0],text}]:[];
@@ -205,8 +239,27 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
   const selected=parseDate(date);
   const weekText=weekdayNote && readNoteLines(weekdayNote.content).map(line=>line.text).filter(Boolean).join("\n");
   const fields=journalFieldsFor(notes,date);
+  const pageFields=[...fields,...sectionStickers.filter(item=>!fields.some(field=>field.id===item.id) && notes[journalFieldKey(date,item.id)]?.trim() && !placedStickers.includes(item.id)),
+    ...placedStickers.flatMap(id=>fields.some(field=>field.id===id)?[]:sectionStickers.filter(item=>item.id===id))];
   const summary=section==="week" || section==="month" ? periodRange(`${section}:${date}`) : null;
-  const choose=(next:string)=>{onDate(next);setSection("page");setPreview(null);setQuery("");setLayoutDraft(null);};
+  const choose=(next:string)=>{onDate(next);setSection("page");setPreview(null);setQuery("");setLayoutDraft(null);setOpenHeft(null);closeInlineMenu();};
+  const report=(err:Error)=>setError(err.message);
+  const focusField=(id:string)=>window.setTimeout(()=>{
+    journal.current?.querySelector<HTMLTextAreaElement>(`[data-section-id="${id}"] textarea`)?.focus();
+  },80);
+  function placeSticker(sticker:JournalSectionSticker) {
+    choose(date);
+    if(pageFields.some(field=>field.id===sticker.id)){focusField(sticker.id);return;}
+    void onSave(journalPlacedKey(date),JSON.stringify([...placedStickers,sticker.id]))
+      .then(()=>focusField(sticker.id)).catch(report);
+  }
+  function addDefault(field:JournalField) {
+    const key=journalLayoutKey(date);
+    const previous=readJournalLayout(notes[key]);
+    const add=(list:JournalField[])=>list.some(item=>item.id===field.id)?list:[...list,{id:field.id,title:field.title}];
+    void onSave(key,JSON.stringify({future:add(journalFutureFieldsFor(notes,date)),...(previous.day && {day:add(previous.day)})}))
+      .then(()=>{choose(date);focusField(field.id);}).catch(report);
+  }
   async function saveLayout(scope:"day"|"future") {
     if(!layoutDraft || savingLayout)return;
     const key=journalLayoutKey(date);
@@ -219,7 +272,6 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
     } catch(err) {setError((err as Error).message);}
     finally {setSavingLayout(false);}
   }
-  const saveMood=(value:NotebookMood|null)=>void onSave(journalMoodKey(date),JSON.stringify(value)).catch(err=>setError(err.message));
   const stepDate=(direction:number)=>{
     if(section==="week" || section==="month"){
       const next=parseDate(summary!.start);
@@ -255,6 +307,90 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
                   </button>)}
               </div>}
             </div>;
+  const viewButtons=<div className="journal-view-buttons" aria-label="Tagebuchansicht">
+    {(["page","week","month"] as const).map((value,index)=><button type="button" key={value}
+      aria-pressed={section===value && !search && !activeHeft} onClick={()=>{setSection(value);setQuery("");setLayoutDraft(null);setOpenHeft(null);closeInlineMenu();}}>
+      {["Tag","Woche","Monat"][index]}
+    </button>)}
+  </div>;
+  const searchField=<label className="journal-search"><Search size={15}/><input placeholder="Tagebuch durchsuchen"
+    aria-label="Tagebuch durchsuchen" value={query} onChange={event=>setQuery(event.target.value)}
+    onKeyDown={event=>{if(embedded && event.key==="Enter")closeInlineMenu();}}/></label>;
+  const layout=()=>{
+    setQuery("");setSection("page");setOpenHeft(null);setLayoutDraft(layoutDraft ? null : fields);closeInlineMenu();
+  };
+  const startSticker=(field?:JournalField)=>{
+    setStickerField(field ?? null);
+    setBookmark(field?.title.trim() ?? "");
+    setBookmarkColor(sectionStickers.find(item=>item.id===field?.id)?.color ?? stickerColors[0]);
+  };
+  const saveSectionSticker=(sticker:JournalSectionSticker)=>onSave(journalStickerKey,JSON.stringify([
+    ...sectionStickers.filter(item=>item.id!==decisionSticker.id && item.id!==sticker.id),sticker,
+  ]));
+  const openSticker=(item:JournalSectionSticker)=>{
+    setOpenHeft(item.id);setLayoutDraft(null);setQuery("");setSection("page");setPreview(null);closeInlineMenu();
+  };
+  const stickers=<aside className="journal-stickers" aria-label="Markiersticker">
+          {activeHeft ? <button type="button" onClick={()=>{
+            const parent=sectionStickers.find(item=>item.id===activeHeft.parent);
+            if(parent)openSticker(parent);else choose(date);
+          }}><ChevronLeft size={14}/>{activeHeft.parent?"Zum Heft":"Tagebuch"}</button> : <>
+            <button type="button" onClick={()=>{setSection("moods");setLayoutDraft(null);setQuery("");closeInlineMenu();}}>Moodtracker</button>
+            <button type="button" onClick={()=>{setSection("lessons");setLayoutDraft(null);setQuery("");closeInlineMenu();}}>Lektionen</button>
+          </>}
+          {sectionStickers.filter(item=>item.parent===activeHeft?.id).map(item=><div key={item.id} className="journal-sticker">
+            <button type="button" className="journal-section-sticker" draggable style={{backgroundColor:item.color,color:"#26342b"}}
+              onClick={()=>openSticker(item)}
+              onDragStart={event=>{event.dataTransfer.setData(stickerDragType,item.id);event.dataTransfer.effectAllowed="copy";}}
+              onContextMenu={event=>{event.preventDefault();setMenu(current=>current===item.id?null:item.id);}}>{item.title}</button>
+            {menu===item.id && <div className="journal-sticker-actions" role="menu">
+              <button type="button" role="menuitem" onClick={()=>placeSticker(item)}>Heute einfügen</button>
+              <button type="button" role="menuitem" onClick={()=>addDefault(item)}>Als Standardabschnitt</button>
+              {item.id!==decisionSticker.id && <button type="button" role="menuitem" onClick={()=>startSticker(item)}>Sticker bearbeiten</button>}
+            </div>}
+          </div>)}
+          {!activeHeft && bookmarks.map(item=><div key={item.id} className="journal-sticker">
+            {rename===item.id ? <input autoFocus aria-label="Stickertitel ändern" defaultValue={item.title} placeholder={dateLabel(item.date)} maxLength={80}
+              onFocus={event=>event.currentTarget.select()}
+              onBlur={event=>{
+                const title=event.target.value.trim();
+                if(title!==item.title)saveBookmarks(bookmarks.map(other=>other.id===item.id ? {...other,title} : other));
+                setRename(null);
+              }}
+              onKeyDown={event=>{
+                if(event.key==="Enter" && !event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.blur();}
+                if(event.key==="Escape"){event.stopPropagation();setRename(null);}
+              }}/> :
+              <button type="button" style={item.color && /^#[0-9a-f]{6}$/i.test(item.color)?{backgroundColor:item.color,color:"#26342b"}:undefined}
+                onClick={event=>singleClick(event,()=>choose(item.date))}
+                onDoubleClick={()=>{window.clearTimeout(clickTimer.current);setRename(item.id);}}
+                onContextMenu={event=>{event.preventDefault();setMenu(item.id);}}>{item.title||dateLabel(item.date)}</button>}
+            {menu===item.id && <button type="button" role="menuitem" onClick={()=>saveBookmarks(bookmarks.filter(other=>other.id!==item.id))}>Sticker löschen</button>}
+          </div>)}
+          {bookmark===null?<button type="button" aria-label="Markiersticker hinzufügen" onClick={()=>startSticker()}><Plus size={16}/></button>:
+            <form ref={stickerForm} className="journal-sticker-form" onSubmit={event=>{
+              event.preventDefault();
+              const title=bookmark.trim();
+              const mode=(event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
+              if(mode==="bookmark"){
+                saveBookmarks([...bookmarks,{id:crypto.randomUUID(),date,title,color:bookmarkColor}]);
+                setBookmark(null);return;
+              }
+              if(!title)return;
+              const previous=sectionStickers.find(item=>item.id===stickerField?.id);
+              const sticker={id:stickerField?.id ?? crypto.randomUUID(),title,color:bookmarkColor,parent:previous?.parent ?? activeHeft?.id};
+              void saveSectionSticker(sticker).then(()=>{
+                setBookmark(null);
+                if(mode==="default")addDefault(sticker);
+              }).catch(report);
+            }}>
+              <input autoFocus aria-label="Stickertitel" placeholder="Titel" value={bookmark} maxLength={80} onChange={event=>setBookmark(event.target.value)}/>
+              <ColorSwatches name="journal-sticker" value={bookmarkColor} presets={stickerColors} onChange={event=>setBookmarkColor(event.target.value)}/>
+              <button type="submit" aria-label="Sticker speichern" disabled={!bookmark.trim()}>Sticker speichern</button>
+              {!activeHeft && <button type="submit" value="default" disabled={!bookmark.trim()}>Als Standardabschnitt</button>}
+              {!activeHeft && !stickerField && <button type="submit" value="bookmark">Tag markieren</button>}
+            </form>}
+        </aside>;
   return <div className={embedded?"journal-inline":"journal-layer"} data-docked={docked} data-placed={!!position}>
     <section ref={journal} className="modal notebook-journal"
       style={position && !embedded ? {left:position.x,top:position.y,width:position.width,height:position.height,maxWidth:"calc(100vw - 8px)",maxHeight:"calc(100dvh - 8px)"} : undefined}
@@ -271,33 +407,59 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
         if(layoutDraft){setLayoutDraft(null);return;}
         if(!embedded)onClose();
       }} onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();if(bookmark!==null)setBookmark(null);else if(layoutDraft)setLayoutDraft(null);else if(preview)setPreview(null);else if(menu)setMenu(null);else if(!embedded)onClose();}}}>
-      <header className="journal-header" onPointerDown={beginDrag} title={embedded?undefined:"Tagebuch verschieben"}>
-        {!embedded && <BookOpen size={20}/>}<h2>Tagebuch</h2>
-        <div className="journal-view-buttons" aria-label="Tagebuchansicht">
-          {(["page","week","month"] as const).map((value,index)=><button type="button" key={value}
-            aria-pressed={section===value && !search} onClick={()=>{setSection(value);setQuery("");setLayoutDraft(null);}}>
-            {["Tag","Woche","Monat"][index]}
-          </button>)}
-        </div>
-        <label className="journal-search"><Search size={15}/><input placeholder="Tagebuch durchsuchen" aria-label="Tagebuch durchsuchen" value={query} onChange={event=>setQuery(event.target.value)}/></label>
+      {!embedded && <header className="journal-header" onPointerDown={beginDrag} title="Tagebuch verschieben">
+        <BookOpen size={20}/><h2>Tagebuch</h2>
+        {viewButtons}
+        {searchField}
         <button type="button" className="icon-button" aria-label="Tagebuchlayout einstellen" aria-expanded={!!layoutDraft}
-          onClick={()=>{setQuery("");setSection("page");setLayoutDraft(layoutDraft ? null : fields);}}><Settings2 size={17}/></button>
-        {!embedded && <button type="button" data-close aria-label="Tagebuch schließen" onClick={onClose}><X size={18}/></button>}
-      </header>
+          onClick={layout}><Settings2 size={17}/></button>
+        <button type="button" data-close aria-label="Tagebuch schließen" onClick={onClose}><X size={18}/></button>
+      </header>}
+      {embedded && <details className="journal-inline-tools" ref={inlineMenu}>
+        <summary aria-label="Tagebuchoptionen" title="Tagebuchoptionen"><MoreHorizontal size={17}/></summary>
+        <div className="journal-inline-menu">
+          {viewButtons}
+          {searchField}
+          <button type="button" className="secondary-button" onClick={layout}><Settings2 size={14}/> Seitenlayout</button>
+        </div>
+      </details>}
       <div className="journal-body">
-        <main className="journal-page">
+        <main className="journal-page" onDragOver={event=>{
+          if(!event.dataTransfer.types.includes(stickerDragType))return;
+          event.preventDefault();event.dataTransfer.dropEffect="copy";
+        }} onDrop={event=>{
+          const sticker=sectionStickers.find(item=>item.id===event.dataTransfer.getData(stickerDragType));
+          if(!sticker)return;
+          event.preventDefault();event.stopPropagation();placeSticker(sticker);
+        }}>
           {search ? <div className="journal-results">
             {entries.map(entry=><button type="button" key={entry.key} onClick={()=>{
               if((entry.key.startsWith("journal:") || entry.key.startsWith("journal-field:")) && entry.date)choose(entry.date);
+              else if(entry.key.startsWith("journal-heft:")){
+                const sticker=sectionStickers.find(item=>journalHeftKey(item.id)===entry.key);
+                if(sticker)openSticker(sticker);
+              }
               else onOpenNote(entry.key);
             }}><strong>{entry.date?dateLabel(entry.date):"Notiz"}</strong><span>{entry.text.slice(0,180)}</span></button>)}
             {!entries.length && <p>Keine passenden Einträge.</p>}
-          </div> : layoutDraft ? <JournalLayoutEditor fields={layoutDraft} busy={savingLayout} onChange={setLayoutDraft} onSave={saveLayout}/>
+          </div> : layoutDraft ? <JournalLayoutEditor fields={layoutDraft} busy={savingLayout} onChange={setLayoutDraft} onSave={saveLayout} onSticker={startSticker}/>
+            : activeHeft ? <section className="journal-heft" style={{"--sticker-color":activeHeft.color} as React.CSSProperties}>
+              <h3>{activeHeft.title}</h3>
+              <JournalFieldEditor key={activeHeft.id} field={activeHeft} noteKey={journalHeftKey(activeHeft.id)}
+                value={notes[journalHeftKey(activeHeft.id)]||""} onSave={onSave}/>
+              {pages.filter(page=>page.date && page.key===journalFieldKey(page.date,activeHeft.id))
+                .sort((a,b)=>b.date!.localeCompare(a.date!)).map(page=><article key={page.key}>
+                  <button type="button" onClick={()=>{choose(page.date!);focusField(activeHeft.id);}}>{dateLabel(page.date!)}</button>
+                  <p>{notes[page.key]}</p>
+                </article>)}
+            </section>
             : summary ? <div className="journal-period">
               {dateControls}
               <h3>{dateLabel(summary.start)} – {dateLabel(summary.end)}</h3>
               {summary.days.map(day=>{
-                const dayFields=journalFieldsFor(notes,day).map(field=>({...field,text:notes[journalFieldKey(day,field.id)]})).filter(field=>field.text?.trim());
+                const defaults=journalFieldsFor(notes,day);
+                const dayFields=[...defaults,...sectionStickers.filter(item=>!defaults.some(field=>field.id===item.id))]
+                  .map(field=>({...field,text:notes[journalFieldKey(day,field.id)]})).filter(field=>field.text?.trim());
                 const page=pages.find(entry=>entry.key===journalPageKey(day));
                 const dayLessons=lessons.filter(lesson=>lesson.date===day);
                 const mood=moods[day];
@@ -322,57 +484,22 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
               <strong>{dateLabel(lesson.date)}</strong><span>{lesson.text}</span>
             </button>)}
           </div> : <>
-            <div className="journal-mood-bar" key={date}>
-              <strong>Stimmung</strong>
-              <NotebookMoodPicker day={date} value={moods[date]} onSave={saveMood}/>
-              {moods[date] && <span className="journal-day-mood" style={{color:moodColors[moods[date].score]}}>
-                {[moodLabels[moods[date].score],moods[date].reason].filter(Boolean).join(" · ")}
-                <button type="button" aria-label="Stimmung entfernen" onClick={()=>saveMood(null)}><X size={13}/></button>
-              </span>}
-            </div>
-            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences} dateControls={dateControls} save={text=>onSave(journalPageKey(date),text)}/>
+            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences}
+              dateControls={dateControls} mood={<JournalMoodRow date={date} value={moods[date]} save={text=>onSave(journalMoodKey(date),text)}/>}
+              sections={<>{pageFields.map(field=>{
+                const key=journalFieldKey(date,field.id);
+                return <JournalFieldEditor key={key} field={field} noteKey={key} value={notes[key]||""} onSave={onSave}/>;
+              })}
+                <button className="journal-add-section" type="button" aria-label="Abschnitt hinzufügen" title="Abschnitt hinzufügen"
+                  onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
+              </>} save={text=>onSave(journalPageKey(date),text)}/>
             {weekText && weekdayNote && <button className="journal-source" type="button" onClick={()=>onOpenNote(weekdayNote.key)}>{weekText}</button>}
-            {fields.map(field=>{
-              const key=journalFieldKey(date,field.id);
-              return <JournalFieldEditor key={key} field={field} noteKey={key} value={notes[key]||""} onSave={onSave}/>;
-            })}
             {lessons.filter(lesson=>lesson.date===date).map((lesson,index)=><p className="journal-day-lesson" key={index}>{lesson.text}</p>)}
             {pages.filter(page=>page.date===date && page.key!==journalPageKey(date) && !page.key.startsWith("journal-field:") && page.key!==weekdayNote?.key).map(page=>
               <button className="journal-source" type="button" key={page.key} onClick={()=>onOpenNote(page.key)}>{page.text.slice(0,160)}</button>)}
           </>}
         </main>
-        <aside className="journal-stickers" aria-label="Markiersticker">
-          <button type="button" onClick={()=>{setSection("moods");setQuery("");}}>Moodtracker</button>
-          <button type="button" onClick={()=>{setSection("lessons");setQuery("");}}>Lektionen</button>
-          {bookmarks.map(item=><div key={item.id} className="journal-sticker">
-            {rename===item.id ? <input autoFocus aria-label="Stickertitel ändern" defaultValue={item.title} placeholder={dateLabel(item.date)} maxLength={80}
-              onFocus={event=>event.currentTarget.select()}
-              onBlur={event=>{
-                const title=event.target.value.trim();
-                if(title!==item.title)saveBookmarks(bookmarks.map(other=>other.id===item.id ? {...other,title} : other));
-                setRename(null);
-              }}
-              onKeyDown={event=>{
-                if(event.key==="Enter" && !event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.blur();}
-                if(event.key==="Escape"){event.stopPropagation();setRename(null);}
-              }}/> :
-              <button type="button" style={item.color && /^#[0-9a-f]{6}$/i.test(item.color)?{backgroundColor:item.color,color:"#26342b"}:undefined}
-                onClick={event=>singleClick(event,()=>choose(item.date))}
-                onDoubleClick={()=>{window.clearTimeout(clickTimer.current);setRename(item.id);}}
-                onContextMenu={event=>{event.preventDefault();setMenu(item.id);}}>{item.title||dateLabel(item.date)}</button>}
-            {menu===item.id && <button type="button" role="menuitem" onClick={()=>saveBookmarks(bookmarks.filter(other=>other.id!==item.id))}>Sticker löschen</button>}
-          </div>)}
-          {bookmark===null?<button type="button" aria-label="Markiersticker hinzufügen" onClick={()=>{setBookmark("");setBookmarkColor(stickerColors[0]);}}><Plus size={16}/></button>:
-            <form ref={stickerForm} className="journal-sticker-form" onSubmit={event=>{
-              event.preventDefault();
-              saveBookmarks([...bookmarks,{id:crypto.randomUUID(),date,title:bookmark.trim(),color:bookmarkColor}]);
-              setBookmark(null);
-            }}>
-              <input autoFocus aria-label="Stickertitel" placeholder={dateLabel(date)} value={bookmark} maxLength={80} onChange={event=>setBookmark(event.target.value)}/>
-              <ColorSwatches name="journal-sticker" value={bookmarkColor} presets={stickerColors} onChange={event=>setBookmarkColor(event.target.value)}/>
-              <button type="submit" aria-label="Sticker speichern">✓</button>
-            </form>}
-        </aside>
+        {stickers}
       </div>
       {error && <p role="alert">{error}</p>}
     </section>

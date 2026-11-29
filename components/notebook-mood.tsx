@@ -1,41 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { Annoyed, Frown, Meh, Smile, X } from "lucide-react";
 import { moodColors, moodLabels, type NotebookMood } from "@/lib/notebook-layout";
+
+const moodFaces = [Smile, Meh, Annoyed, Frown];
 
 export default function NotebookMoodPicker({ day, value, onSave }: {
   day: string;
   value?: NotebookMood;
-  onSave: (mood: NotebookMood) => void;
+  onSave: (mood: NotebookMood | null) => void;
 }) {
-  const [score,setScore] = useState<number|null>(null);
-  const [reason,setReason] = useState("");
-  const save = () => {
-    if(score===null)return;
-    onSave({date:day,score,reason:reason.trim()});
-    setScore(null);
-  };
-  return <div className="notebook-mood-picker" data-editing={score!==null}>
-    <div className="notebook-mood-dots">
-      {moodColors.map((color,index)=><button key={color} type="button"
-        style={{backgroundColor:color}} aria-label={moodLabels[index]}
-        aria-pressed={(score ?? value?.score)===index}
-        onClick={()=>{
-          if(score===index){setScore(null);return;}
-          setScore(index);
-          setReason(value?.reason||"");
-        }}/>)}
-    </div>
-    {score!==null && <form className="notebook-mood-form" onSubmit={event=>{
-      event.preventDefault();
-      save();
-    }}>
-      <textarea autoFocus rows={3} value={reason} maxLength={350} placeholder="Warum?"
-        aria-label="Begründung" onChange={event=>setReason(event.target.value)}
-        onKeyDown={event=>{
-          if(event.key==="Escape"){event.stopPropagation();setScore(null);}
-        }}/>
-      <button type="submit" aria-label="Stimmung speichern">✓</button>
-    </form>}
+  return <div className="journal-mood-picker" role="group" aria-label="Stimmung">
+    {moodFaces.map((Face,index)=><button key={moodLabels[index]} type="button"
+        className="journal-mood-face" style={{color:moodColors[index]}}
+        aria-label={moodLabels[index]} title={moodLabels[index]}
+        aria-pressed={value?.score===index}
+        onClick={()=>onSave({date:day,score:index,reason:value?.reason||""})}>
+      <Face size={21} aria-hidden="true"/>
+    </button>)}
+    {value && <button className="journal-mood-remove" type="button" aria-label="Stimmung entfernen"
+      title="Stimmung entfernen" onClick={()=>onSave(null)}><X size={13} aria-hidden="true"/></button>}
   </div>;
 }

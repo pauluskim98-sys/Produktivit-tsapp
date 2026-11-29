@@ -1,4 +1,4 @@
-import { zoomFromBoardWheel } from "../lib/sketchboard.ts";
+import { draggedShapeBounds, zoomFromBoardWheel } from "../lib/sketchboard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -234,4 +234,13 @@ test("object comments survive board validation without changing element text", (
   const valid=validateBoard(board);
   assert.equal(valid.nodes[0].data.text,"Element");
   assert.deepEqual(valid.nodes[0].data.comments,[{...comment,text:"Eine zweite Idee"}]);
+});
+
+test("the same bounds describe the preview and saved shape in either drag direction",()=>{
+  assert.deepEqual(draggedShapeBounds({x:100,y:100},{x:70,y:85},"rectangle",1),
+    {x:70,y:85,width:30,height:15});
+  assert.deepEqual(draggedShapeBounds({x:100,y:100},{x:110,y:60},"circle",1),
+    {x:100,y:60,width:40,height:40});
+  assert.deepEqual(draggedShapeBounds({x:100,y:100},{x:125,y:88},"symbol",4),
+    {x:100,y:60,width:40,height:40});
 });

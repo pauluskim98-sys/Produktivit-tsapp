@@ -54,9 +54,8 @@ export default function NotebookNavigation({
   >([]);
   const [sizeTab, setSizeTab] = useState<string | null>(null);
   const [size, setSize] = useState(320);
-  const resizeStart = useRef<{ y: number; height: number; key: string } | null>(
-    null,
-  );
+  const resizeSession = useRef<AbortController | null>(null);
+  useEffect(() => () => resizeSession.current?.abort(), []);
   useEffect(() => {
     const reload = () => {
       try {
@@ -254,42 +253,38 @@ export default function NotebookNavigation({
         aria-label="Notepad-Höhe ziehen"
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          const panel = e.currentTarget.closest(".calendar-bottom-notes");
+          const panel = e.currentTarget.closest<HTMLElement>(".calendar-bottom-notes");
           if (!panel) return;
-          resizeStart.current = {
-            y: e.screenY,
-            height: panel.getBoundingClientRect().height,
-            key: map ? "map:" + map : active,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          const start = resizeStart.current;
-          if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const panel = document.querySelector<HTMLElement>(
-            ".calendar-bottom-notes",
-          );
-          if (panel) {
-            const next = Math.max(
-              150,
-              Math.min(
-                window.parent.innerHeight * 0.85,
-                start.height + start.y - e.screenY,
-              ),
-            );
+          e.preventDefault();
+          e.stopPropagation();
+          resizeSession.current?.abort();
+          const session = new AbortController();
+          resizeSession.current = session;
+          const options = { signal: session.signal, capture: true };
+          const {screenY, pointerId} = e;
+          const originalHeight = panel.getBoundingClientRect().height;
+          const key = map ? "map:" + map : active;
+          let changed = false;
+          window.addEventListener("pointermove", event => {
+            if(event.pointerId!==pointerId || (!changed && Math.abs(screenY-event.screenY)<3))return;
+            const next = Math.max(150, Math.min(window.parent.innerHeight * 0.85, originalHeight + screenY - event.screenY));
             panel.setAttribute("data-custom-height", "");
             panel.style.height = next + "px";
             setSize(next);
-          }
-        }}
-        onPointerUp={(e) => {
-          const start = resizeStart.current;
-          resizeStart.current = null;
-          if (start && Math.abs(e.screenY - start.y) > 2) setSizeTab(start.key);
-        }}
-        onPointerCancel={() => {
-          resizeStart.current = null;
-          applyHeight(map ? "map:" + map : active);
+            changed = true;
+          },options);
+          window.addEventListener("pointerup", event => {
+            if(event.pointerId!==pointerId)return;
+            session.abort();
+            if(changed)setSizeTab(key);
+          },options);
+          const cancel = () => {
+            session.abort();
+            applyHeight(key);
+          };
+          window.addEventListener("pointercancel",cancel,options);
+          window.addEventListener("blur",cancel,options);
+          e.currentTarget.setPointerCapture(pointerId);
         }}
       />
       {sizeTab && (

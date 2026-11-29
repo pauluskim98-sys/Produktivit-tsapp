@@ -91,6 +91,7 @@ import {
   minimumInteractiveZoom,
   maximumBoardZoom,
   zoomFromBoardWheel,
+  draggedShapeBounds,
   validateBoard,
   emptyLineLabel,
   type LineLabel,
@@ -494,7 +495,7 @@ const defaults = {
     dash: "",
     arrows: "none",
   },
-  accent: "#9360c9",
+  accent: "#426a51",
   paletteStyle: "pastel",
   connectionVersion: 1,
   order: [] as string[],
@@ -2195,6 +2196,7 @@ function BoardEditor() {
     (corkMode ? preferences.corkConnection : preferences.connection);
   const [toolMenu, setToolMenu] = useState<string | null>(null);
   const shapeHit = useRef<string | null>(null);
+  const suppressDrawingClick = useRef(false);
   const [selectedTabs, setSelectedTabs] = useState<string[]>([]);
   const [selectedJumps, setSelectedJumps] = useState<string[]>([]);
   const [selectionBox, setSelectionBox] = useState<{
@@ -2775,6 +2777,45 @@ function BoardEditor() {
     return smoothStroke(points);
   };
   const toolbar = useRef<HTMLElement>(null);
+  const toolOptions = useRef<HTMLDivElement>(null);
+  const [toolAnchor,setToolAnchor] = useState<HTMLButtonElement|null>(null);
+  useLayoutEffect(()=>{
+    const panel=toolOptions.current;
+    const bar=toolbar.current;
+    if(!panel || !bar)return;
+    const toolId=tool==="eraser" ? "ink" : toolMenu ?? tool;
+    const anchor=toolAnchor?.isConnected &&
+      (toolAnchor.dataset.tool===toolId || toolAnchor.getAttribute("aria-pressed")==="true")
+      ? toolAnchor : bar.querySelector<HTMLButtonElement>(`[data-tool="${toolId}"]`);
+    if(!anchor)return;
+    const place=()=>{
+      const button=anchor.getBoundingClientRect();
+      const width=panel.offsetWidth,height=panel.offsetHeight;
+      const dock=preferences.toolbarDock;
+      let x=button.left+(button.width-width)/2;
+      let y=button.top-height-8;
+      if(dock==="top")y=button.bottom+8;
+      if(dock==="left" || dock==="right"){
+        x=dock==="left"?button.right+8:button.left-width-8;
+        y=button.top+(button.height-height)/2;
+      }
+      panel.dataset.toolAnchored="true";
+      panel.style.left=Math.max(8,Math.min(innerWidth-width-8,x))+"px";
+      panel.style.top=Math.max(8,Math.min(innerHeight-height-8,y))+"px";
+    };
+    place();
+    const observer=new ResizeObserver(place);
+    for(const node of [anchor,bar,panel])observer.observe(node);
+    window.addEventListener("resize",place);
+    bar.addEventListener("scroll",place);
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener("resize",place);
+      bar.removeEventListener("scroll",place);
+      delete panel.dataset.toolAnchored;
+      panel.style.removeProperty("left");panel.style.removeProperty("top");
+    };
+  },[tool,toolMenu,toolAnchor,optionsDismissed,preferences.toolbarDock]);
   const dockDrag = useRef<{ x: number; y: number } | null>(null);
   const verticalToolbar =
     preferences.toolbarDock === "left" || preferences.toolbarDock === "right";
@@ -3326,7 +3367,7 @@ function BoardEditor() {
     height?: number,
     extra: Partial<ShapeData> = {},
   ) => {
-    const p = flow.screenToFlowPosition({ x: clientX, y: clientY });
+    const p = flow.screenToFlowPosition({ x: clientX, y: clientY },{snapToGrid:false});
     checkpoint();
     const zoom = flow.getViewport().zoom;
     const node = newShape(
@@ -3536,6 +3577,97 @@ function BoardEditor() {
     setEditing("");
     setColors(false);
     connectTo(id);
+  };
+  const endEditing = () => {
+    setBoard((b) => {
+      const empty = b.nodes.find(
+        (n) =>
+          n.id === editing &&
+          n.data.kind === "text" &&
+          !n.data.text.trim(),
+      );
+      return empty
+        ? {
+            ...b,
+            nodes: b.nodes.filter((n) => n.id !== empty.id),
+            edges: b.edges.filter(
+              (e) => e.source !== empty.id && e.target !== empty.id,
+            ),
+          }
+        : b;
+    });
+    setEditing("");
+  };
+  const drawBounds = (start: {x:number;y:number}, x:number, y:number) =>
+    draggedShapeBounds(start,{x,y},tool as ShapeKind,flow.getViewport().zoom);
+  const resetDrawing = () => {
+    drawing.current=null;shapeHit.current=null;setDraft(null);setStroke([]);
+  };
+  const drawStart = (event:React.PointerEvent<HTMLDivElement>) => {
+    suppressDrawingClick.current=false;
+    if(!shapeTool || !storage.ready || (tool==="polygon" && drawPolygon) || event.button!==0)return;
+    const target=event.target as Element;
+    if(!target.closest(".react-flow__pane,.react-flow__node") ||
+      target.closest(".react-flow__resize-control,.lm-warp-point,.lm-live-note,input,textarea,button,a,[contenteditable]"))return;
+    event.preventDefault();event.stopPropagation();
+    shapeHit.current=target.closest(".react-flow__node")?.getAttribute("data-id") ?? null;
+    if(editing)endEditing();
+    if(tool==="ink"){
+      strokePoints.current=[[event.clientX,event.clientY]];
+      setStroke(strokePoints.current);
+    }
+    drawing.current={x:event.clientX,y:event.clientY,clientX:event.clientX,clientY:event.clientY};
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const drawMove = (event:React.PointerEvent<HTMLDivElement>) => {
+    const start=drawing.current;
+    if(!start)return;
+    event.stopPropagation();
+    if(tool==="ink"){
+      if(strokePoints.current.length<1500){
+        strokePoints.current=[...strokePoints.current,[event.clientX,event.clientY]];
+        setStroke(strokePoints.current);
+      }
+    }else if(Math.hypot(event.clientX-start.x,event.clientY-start.y)>5)
+      setDraft(drawBounds(start,event.clientX,event.clientY));
+    else setDraft(null);
+  };
+  const drawEnd = (event:React.PointerEvent<HTMLDivElement>) => {
+    const start=drawing.current;
+    if(!start)return;
+    event.stopPropagation();
+    suppressDrawingClick.current=true;
+    const moved=Math.hypot(event.clientX-start.x,event.clientY-start.y)>5;
+    const hit=shapeHit.current;
+    if(tool==="ink"){
+      const points=displayStroke(strokePoints.current);
+      if(points.length>1){
+        const x=Math.min(...points.map(point=>point[0]));
+        const y=Math.min(...points.map(point=>point[1]));
+        const zoom=flow.getViewport().zoom;
+        const width=Math.max(10*zoom,Math.max(...points.map(point=>point[0]))-x);
+        const height=Math.max(10*zoom,Math.max(...points.map(point=>point[1]))-y);
+        add("ink",x,y,width/zoom,height/zoom,{
+          points:points.map(point=>[((point[0]-x)/width)*100,((point[1]-y)/height)*100]),
+          fill:pen.color,strokeWidth:pen.width,opacity:pen.opacity,inkStyle:pen.style,
+        });
+      }
+    }else if(!moved && hit){
+      setTool("hand");setToolMenu(null);selectNode(hit);
+      if(board.nodes.find(node=>node.id===hit)?.data.comments?.length)openComments(hit);
+    }else if(moved){
+      const {x,y,width,height}=drawBounds(start,event.clientX,event.clientY);
+      const zoom=flow.getViewport().zoom;
+      if(tool==="symbols"){
+        add(customSymbols[symbol]?"image":"symbol",x,y,width/zoom,height/zoom,{
+          text:symbol,fill:"transparent",stroke:"transparent",image:customSymbols[symbol],
+        });
+      }else{
+        add(tool as ShapeKind,x,y,width/zoom,height/zoom,
+          tool==="polygon"?{points:polygonTemplate ?? preferences.recent}:{});
+      }
+    }else clearCanvasPopups();
+    resetDrawing();
   };
   const selectNode = (id:string) => {
     setEditing("");
@@ -3813,6 +3945,7 @@ function BoardEditor() {
           const button = document.activeElement as HTMLButtonElement;
           const next = button.dataset.tool as Tool | undefined;
           if (next) {
+            setToolAnchor(button);
             setOptionsDismissed(false);
             setTool(next);
             if (next === "polygon") {
@@ -4125,7 +4258,7 @@ function BoardEditor() {
       title="Angeheftete freie Form"
       aria-label={"Angeheftete freie Form " + (i + 1)}
       aria-pressed={tool === "polygon" && polygonTemplate === points}
-      onClick={() => placeTemplate(points)}
+      onClick={event=>{setToolAnchor(event.currentTarget);placeTemplate(points);}}
       onContextMenu={(e) => {
         e.preventDefault();
         setRemoveTool({
@@ -4168,7 +4301,8 @@ function BoardEditor() {
           },
         });
       }}
-      onClick={() => {
+      onClick={event => {
+        setToolAnchor(event.currentTarget);
         if (tool === id || (toolMenu === id && id !== "ink")) {
           setTool("hand");
           setToolMenu(null);
@@ -4232,7 +4366,8 @@ function BoardEditor() {
         });
       }}
       aria-pressed={tool === "symbols" && symbol === name}
-      onClick={() => {
+      onClick={event => {
+        setToolAnchor(event.currentTarget);
         setSymbol(name);
         setOptionsDismissed(false);
         setTool("symbols");
@@ -4490,12 +4625,6 @@ function BoardEditor() {
       }}
       onContextMenuCapture={(event) => {
         const hit = event.target as Element;
-        if(hit.closest(".lm-draw-layer")){
-          const node=document.elementsFromPoint(event.clientX,event.clientY)
-            .map(element=>element.closest(".react-flow__node-shape")).find(Boolean);
-          const id=node?.getAttribute("data-id");
-          if(id){openNodeMenu(event,id);return;}
-        }
         if (
           !host.current?.contains(hit) ||
           hit.closest(
@@ -4519,6 +4648,9 @@ function BoardEditor() {
           return;
         }
         const hit = e.target as Element;
+        if(suppressDrawingClick.current && hit.closest(".lm-canvas")){
+          suppressDrawingClick.current=false;e.stopPropagation();return;
+        }
         if (
           !hit.closest(
             ".lm-settings,.lm-header-settings,.lm-tab-menu,.color-popup",
@@ -5177,7 +5309,11 @@ function BoardEditor() {
           leavingText.current = Boolean(
             editing && !(e.target as HTMLElement).closest(".lm-live-note"),
           );
+          drawStart(e);
         }}
+        onPointerMoveCapture={drawMove}
+        onPointerUpCapture={drawEnd}
+        onPointerCancelCapture={()=>{if(drawing.current)resetDrawing();}}
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes("Files")) e.preventDefault();
         }}
@@ -5225,26 +5361,7 @@ function BoardEditor() {
             value={{
               editing,
               begin,
-              end: () => {
-                setBoard((b) => {
-                  const empty = b.nodes.find(
-                    (n) =>
-                      n.id === editing &&
-                      n.data.kind === "text" &&
-                      !n.data.text.trim(),
-                  );
-                  return empty
-                    ? {
-                        ...b,
-                        nodes: b.nodes.filter((n) => n.id !== empty.id),
-                        edges: b.edges.filter(
-                          (e) => e.source !== empty.id && e.target !== empty.id,
-                        ),
-                      }
-                    : b;
-                });
-                setEditing("");
-              },
+              end: endEditing,
               patch,
               checkpoint,
               link: startLink,
@@ -5967,185 +6084,6 @@ function BoardEditor() {
               ×
             </button>
           </div>
-        )}
-        {shapeTool && !(tool === "polygon" && drawPolygon) && storage.ready && (
-          <div
-            className="lm-draw-layer"
-            onDoubleClick={(e) => {
-              const id = shapeHit.current;
-              const node = board.nodes.find((n) => n.id === id);
-              if (
-                !node ||
-                tool === "ink" ||
-                ["image", "ink", "media"].includes(node.data.kind)
-              )
-                return;
-              e.stopPropagation();
-              setTool("write");
-              begin(node.id);
-            }}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              const node = document
-                .elementsFromPoint(e.clientX, e.clientY)
-                .map((el) => el.closest(".react-flow__node"))
-                .find(Boolean);
-              shapeHit.current = node?.getAttribute("data-id") ?? null;
-              if (tool === "ink") {
-                strokePoints.current = [[e.clientX, e.clientY]];
-                setStroke(strokePoints.current);
-              }
-              drawing.current = {
-                x: e.clientX,
-                y: e.clientY,
-                clientX: e.clientX,
-                clientY: e.clientY,
-              };
-              e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-            onPointerMove={(e) => {
-              const start = drawing.current;
-              if (start && tool === "ink") {
-                if (strokePoints.current.length < 1500)
-                  strokePoints.current = [
-                    ...strokePoints.current,
-                    [e.clientX, e.clientY],
-                  ];
-                setStroke(strokePoints.current);
-                return;
-              }
-              if (start)
-                setDraft({
-                  x: Math.min(start.x, e.clientX),
-                  y: Math.min(start.y, e.clientY),
-                  width:
-                    tool === "circle"
-                      ? Math.max(
-                          Math.abs(e.clientX - start.x),
-                          Math.abs(e.clientY - start.y),
-                        )
-                      : Math.abs(e.clientX - start.x),
-                  height:
-                    tool === "circle"
-                      ? Math.max(
-                          Math.abs(e.clientX - start.x),
-                          Math.abs(e.clientY - start.y),
-                        )
-                      : Math.abs(e.clientY - start.y),
-                });
-            }}
-            onPointerUp={(e) => {
-              const start = drawing.current;
-              if (!start) return;
-              if (tool !== "ink" && shapeHit.current && !leavingText.current) {
-                const hit = shapeHit.current;
-                setBoard((b) => ({
-                  ...b,
-                  nodes: b.nodes.map((n) => ({
-                    ...n,
-                    selected: n.id === hit,
-                  })),
-                }));
-                drawing.current = null;
-                setDraft(null);
-                setStroke([]);
-                return;
-              }
-              const w = Math.abs(e.clientX - start.x),
-                h = Math.abs(e.clientY - start.y),
-                drag =
-                  w > 8 ||
-                  h > 8 ||
-                  (tool === "ink" &&
-                    strokePoints.current.some(
-                      ([x, y]) => Math.hypot(x - start.x, y - start.y) > 8,
-                    ));
-              if (tool === "symbols" && drag && !leavingText.current) {
-                add(
-                  customSymbols[symbol] ? "image" : "symbol",
-                  Math.min(start.x, e.clientX),
-                  Math.min(start.y, e.clientY),
-                  Math.max(42, w) / board.viewport.zoom,
-                  Math.max(42, h) / board.viewport.zoom,
-                  {
-                    text: symbol,
-                    fill: "transparent",
-                    stroke: "transparent",
-                    image: customSymbols[symbol],
-                  },
-                );
-                drawing.current = null;
-                setDraft(null);
-                return;
-              }
-              if (!drag || (leavingText.current && tool !== "ink")) {
-                if (!leavingText.current) clearCanvasPopups();
-                drawing.current = null;
-                setDraft(null);
-                setStroke([]);
-                return;
-              }
-              if (tool === "ink") {
-                const points = displayStroke(strokePoints.current);
-                if (points.length > 1) {
-                  const x = Math.min(...points.map((p) => p[0])),
-                    y = Math.min(...points.map((p) => p[1]));
-                  const width = Math.max(
-                    40 * board.viewport.zoom,
-                    Math.max(...points.map((p) => p[0])) - x,
-                  );
-                  const height = Math.max(
-                    40 * board.viewport.zoom,
-                    Math.max(...points.map((p) => p[1])) - y,
-                  );
-                  add(
-                    "ink",
-                    x,
-                    y,
-                    width / board.viewport.zoom,
-                    height / board.viewport.zoom,
-                    {
-                      points: points.map((p) => [
-                        ((p[0] - x) / width) * 100,
-                        ((p[1] - y) / height) * 100,
-                      ]),
-                      fill: pen.color,
-                      strokeWidth: pen.width,
-                      opacity: pen.opacity,
-                      inkStyle: pen.style,
-                    },
-                  );
-                  setTool("ink");
-                }
-                drawing.current = null;
-                setStroke([]);
-                return;
-              }
-              add(
-                tool as ShapeKind,
-                drag ? Math.min(start.x, e.clientX) : e.clientX,
-                drag ? Math.min(start.y, e.clientY) : e.clientY,
-                drag
-                  ? Math.max(60, tool === "circle" ? Math.max(w, h) : w) /
-                      board.viewport.zoom
-                  : undefined,
-                drag
-                  ? Math.max(50, tool === "circle" ? Math.max(60, w, h) : h) /
-                      board.viewport.zoom
-                  : undefined,
-                tool === "polygon"
-                  ? { points: polygonTemplate ?? preferences.recent }
-                  : {},
-              );
-              drawing.current = null;
-              setDraft(null);
-            }}
-            onPointerCancel={() => {
-              drawing.current = null;
-              setDraft(null);
-              setStroke([]);
-            }}
-          />
         )}
         {importAt && (
           <section
@@ -7956,6 +7894,7 @@ function BoardEditor() {
         {!optionsDismissed && (toolMenu || tool === "connect" || tool === "ink" ||
           ["rectangle","rounded","circle","ellipse","diamond","sticky","text","folder","polygon","symbols"].includes(tool)) && (
           <div
+            ref={toolOptions}
             className={
               "lm-tool-options" +
               (["ink", "eraser"].includes(tool) ? " lm-pen-panel" : "")

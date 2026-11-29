@@ -70,8 +70,8 @@
   --muted: #758198;
   --secondary: #56647d;
   --line: #dfe5f0;
-  --green: #425b8b;
-  --green-soft: #e5ebf8;
+  --green: #426a51;
+  --green-soft: #e9f0e6;
   --hover: #edf1fa;
   --shadow: 0 3px 12px #233c2a05;
   --tag: #ebeff8;
@@ -3531,6 +3531,9 @@ code {
 :root[data-accent="green"] {
   --green: #426a51; --green-soft: #e9f0e6; --hover: #f0f3ed;
 }
+:root[data-accent="midnight"] {
+  --green:#425b8b; --green-soft:#e5ebf8;
+}
 :root[data-accent="blue"] {
   --green: #417fa3;
   --green-soft: #e3edf4;
@@ -4014,6 +4017,9 @@ code {
 }
 :root[data-theme="dark"][data-accent="green"] {
   --green: #acd3bb; --green-soft: #293f35; --hover: #303e38;
+}
+:root[data-theme="dark"][data-accent="midnight"] {
+  --green:#a6baf0; --green-soft:#283753;
 }
 :root[data-theme="dark"][data-accent="blue"] {
   --green: #8fb9dd;
@@ -5695,8 +5701,8 @@ button[hidden] {
   --muted: #b1bdca;
   --secondary: #ccd5de;
   --line: #3b4855;
-  --green: #a6baf0;
-  --green-soft: #283753;
+  --green: #a1c9a1;
+  --green-soft: #304535;
   --hover: #303d48;
   --tag: #304337;
   --danger: #f0a69c;
@@ -6319,10 +6325,6 @@ button[hidden] {
   width: 0;
   min-height: 30px;
   padding: 3px 0;
-}
-.day-note > button:not([hidden]) {
-  width: 100%;
-  min-height: 24px;
 }
 
 /* Side panels use a quiet tint so they remain distinct from the calendar. */
@@ -8288,7 +8290,7 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-writing .notebook-title {font:inherit; font-size:22px; font-weight:740; letter-spacing:-.025em;}
 .journal-writing .rich-note-field {line-height:1.65;}
-.notebook-journal-slot {grid-area:editor; align-self:stretch; min-width:0; min-height:0; overflow:auto;}
+.calendar-bottom-notes .notebook-journal-slot {grid-area:editor; align-self:stretch; min-width:0; min-height:0; overflow:auto;}
 .journal-inline {min-height:0; min-width:0;}
 .journal-inline .notebook-journal {width:100%; max-height:none; padding:10px; border-radius:8px; box-shadow:none;}
 .journal-inline .journal-body {max-height:none;}
@@ -8347,8 +8349,7 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 
 .calendar-search { position:relative; display:flex; align-items:center; gap:5px; min-width:0; }
 .calendar-search .search-field { min-width:0; }
-.calendar-search-priority:is(:hover,[aria-pressed="true"]), .calendar-search-red { color:#ce4656; }
-.calendar-search-priority[aria-pressed="true"] { background:color-mix(in srgb, #ce4656 13%, var(--surface)); }
+.calendar-search-red { color:#ce4656; }
 .calendar-search-popover {
   position:absolute; top:calc(100% + 6px); right:0; z-index:60; width:min(390px,calc(100vw - 26px));
   background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:6px;
@@ -8369,15 +8370,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .journal-view-buttons { display:flex; align-items:center; gap:2px; padding:2px; border-radius:8px; background:color-mix(in srgb,#aa7549 10%,var(--surface)); }
 .journal-view-buttons button { border:0; padding:4px 9px; border-radius:6px; color:inherit; background:transparent; }
 .journal-view-buttons button[aria-pressed="true"] { background:var(--surface); box-shadow:0 1px 3px #47261220; }
-.journal-mood-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 10px; font-size:13px; }
-.journal-mood-bar .notebook-mood-dots { gap:5px; }
-.journal-mood-bar .notebook-mood-dots button { opacity:1; width:14px; height:14px; }
-.journal-day-mood { display:inline-flex; align-items:center; gap:4px; min-width:0; }
-.journal-day-mood button,.journal-layout-field-header button {
-  display:inline-grid; place-items:center; background:none; border:0; color:inherit; border-radius:4px; cursor:pointer; padding:3px;
-}
-.journal-day-mood button { opacity:0; }
-.journal-day-mood:is(:hover,:focus-within) button { opacity:1; }
 .journal-custom-field { display:grid; gap:4px; padding:8px 12px; min-width:0; }
 .journal-custom-field textarea { width:100%; resize:vertical; border:1px solid var(--line); border-radius:7px; padding:7px; color:inherit; background:var(--surface); }
 .journal-layout-preview,.journal-period { padding:8px 10px; }
@@ -8425,3 +8417,141 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   font-size:11px; line-height:1.35; white-space:pre-line; overflow-wrap:anywhere;
 }
 .quick-tooltip[data-above="true"] { transform:translate(-50%,-100%); }
+
+/* Keep semantic colours independent while the selected accent tints the surrounding UI. */
+:root {
+  --bg:color-mix(in srgb,var(--green) 8%,#f7f8f6);
+  --surface:color-mix(in srgb,var(--green) 2%,white);
+  --surface-soft:color-mix(in srgb,var(--green) 8%,white);
+  --ink:#28382e;
+  --secondary:color-mix(in srgb,var(--green) 40%,#49544f);
+  --muted:color-mix(in srgb,var(--green) 25%,#737d78);
+  --line:color-mix(in srgb,var(--green) 18%,#f6f8f6);
+  --tag:color-mix(in srgb,var(--green) 12%,var(--surface));
+  --panel-surface:color-mix(in srgb,var(--green) 7%,var(--surface));
+  --panel-edge:color-mix(in srgb,var(--green) 24%,var(--line));
+  accent-color:var(--green);
+}
+:root[data-theme="dark"] {
+  --bg:color-mix(in srgb,var(--green) 6%,#141918);
+  --surface:color-mix(in srgb,var(--green) 7%,#1a201e);
+  --surface-soft:color-mix(in srgb,var(--green) 11%,#202723);
+  --ink:#edf2ef;
+  --secondary:color-mix(in srgb,var(--green) 23%,#c8d0cc);
+  --muted:color-mix(in srgb,var(--green) 24%,#9ea9a3);
+  --line:color-mix(in srgb,var(--green) 20%,#2b342e);
+}
+.planner-toolbar,.calendar-search-popover,.calendar-bottom-notes,.app-shell .modal {
+  background-color:var(--panel-surface);
+}
+.calendar-bottom-notes,.app-shell .modal {border-color:var(--panel-edge);}
+.app-shell .calendar-bottom-notes :is(.notebook-tab[data-active]:not([data-kind="journal"]):not(.notebook-map-tab),.notebook-column-head) {
+  background-color:var(--surface-soft);
+}
+.app-shell .planning-bar {background:var(--surface-soft);border-color:var(--panel-edge);}
+.app-shell .planning-bar > svg {color:var(--green);}
+
+.timeline-head {padding-bottom:3px;}
+.timeline-day-head {padding:2px 3px 3px;}
+.timeline-date {padding:2px 5px 1px;}
+.timeline-date b {min-width:22px;height:22px;font-size:13px;}
+.timeline-gutter-head {min-height:0;padding:3px 4px;}
+.timeline-gutter-head .calendar-quick-filters {max-height:43px;gap:1px;scrollbar-width:thin;}
+.timeline-head .unscheduled-tasks {overflow:visible;padding:0 2px;}
+.unscheduled-tasks .day-note {display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px;width:100%;min-width:0;}
+.unscheduled-tasks .day-note .day-note-week {width:20px;height:19px;min-height:0;}
+.day-note-inline {display:block;width:100%;min-height:19px;max-height:calc(3.9em + 4px);padding:2px 3px;border-color:transparent;overflow-y:auto;}
+.day-note-inline:focus {background:color-mix(in srgb,var(--surface) 70%,transparent);}
+.day-note-error {grid-column:1/-1;}
+
+.journal-inline .notebook-journal {position:relative;padding:0;border:0;}
+.notebook-journal-slot,
+.journal-inline,
+.journal-inline :is(.notebook-journal,.journal-body,.journal-page,.journal-writing,.planner-notepad,.notepad-content,.note-checklist) {
+  display:flex; flex-direction:column;
+}
+.journal-inline,
+.journal-inline :is(.notebook-journal,.journal-body,.journal-page,.journal-writing,.planner-notepad,.notepad-content,.note-checklist) {
+  flex:1 0 auto;
+}
+.journal-inline .journal-body {
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(106px,15vw,170px);gap:8px;overflow:visible;
+}
+.journal-inline .journal-stickers {padding-top:30px;min-width:0;}
+.journal-inline .notepad-content {overflow:visible;}
+.journal-inline .journal-page {padding:0;border:0;}
+.journal-inline .journal-page .planner-notepad {min-height:0;}
+.journal-inline .journal-writing .note-checklist {padding:4px 9px 6px;}
+.journal-inline .journal-writing .note-text-column {flex:1 0 auto;}
+.journal-inline .journal-period .journal-date {margin-right:24px;}
+.journal-inline-tools {position:absolute;z-index:6;top:6px;right:6px;}
+.journal-inline-tools > summary {display:grid;place-items:center;width:24px;height:23px;border-radius:4px;cursor:pointer;list-style:none;}
+.journal-inline-tools > summary::-webkit-details-marker {display:none;}
+.journal-inline-tools > summary:is(:hover,:focus-visible),.journal-inline-tools[open] > summary {background:var(--green-soft);}
+.journal-inline-menu {
+  position:absolute;right:0;top:100%;width:min(240px,calc(100vw - 32px));max-height:42vh;overflow:auto;
+  display:grid;gap:6px;padding:7px;background:var(--surface);border:1px solid var(--line);border-radius:7px;
+  box-shadow:0 6px 20px #23332a22;
+}
+.journal-inline-menu .journal-search {margin-left:0;}
+.journal-mood-row {display:flex;align-items:flex-start;gap:6px;padding:4px 4px 5px;background:var(--journal-paper);}
+.journal-mood-picker {display:flex;align-items:center;gap:5px;flex:none;}
+.journal-mood-picker button {
+  display:grid;place-items:center;width:30px;height:30px;padding:0;
+  border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;
+}
+.journal-mood-face:is(:hover,:focus-visible,[aria-pressed="true"]) {
+  background:color-mix(in srgb,currentColor 12%,transparent);
+}
+.journal-mood-face[aria-pressed="true"] {border-color:currentColor;}
+.journal-mood-remove {opacity:0;}
+.journal-mood-picker:is(:hover,:focus-within) .journal-mood-remove {opacity:1;}
+@media (hover:none) {.journal-mood-remove {opacity:1;}}
+.journal-mood-row textarea,.journal-section-field textarea {
+  field-sizing:content;width:100%;min-width:0;min-height:30px;padding:3px 5px;resize:none;
+  border:0;border-radius:0;outline-offset:0;background:transparent;color:inherit;font:inherit;line-height:1.5;
+}
+.journal-mood-row textarea {flex:1;}
+.journal-section-field {
+  display:block;padding:0 4px;background:var(--journal-paper,var(--surface));cursor:text;
+}
+.journal-section-field strong {display:block;font-weight:740;}
+.journal-section-field[data-written="false"]:not(:focus-within) strong {visibility:hidden;}
+.journal-section-field[data-written="false"]:hover strong {visibility:visible;color:var(--muted);}
+.journal-section-field[data-written="false"]:not(:hover,:focus-within) textarea::placeholder {color:transparent;}
+.journal-add-section {
+  display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:5px;
+  background:var(--journal-paper);color:var(--muted);cursor:pointer;
+}
+.journal-add-section:is(:hover,:focus-visible) {background:var(--green-soft);color:var(--green);}
+.journal-section-sticker {cursor:grab;overflow-wrap:anywhere;}
+.journal-section-sticker:active {cursor:grabbing;}
+.journal-sticker-actions {display:grid;gap:4px;margin-top:3px;}
+.journal-heft {
+  padding:12px;border-radius:7px;background:color-mix(in srgb,var(--sticker-color) 32%,var(--surface));
+}
+.journal-heft h3 {margin:0 0 8px;}
+.journal-heft .journal-section-field {background:transparent;}
+.journal-heft .journal-section-field strong {display:none;}
+.journal-heft article {margin-top:10px;padding-top:9px;border-top:1px solid var(--line);}
+.journal-heft article p {margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere;}
+@media(max-width:560px) {
+  .journal-inline .journal-body {grid-template-columns:minmax(0,1fr) 100px;gap:4px;}
+  .journal-mood-row {flex-wrap:wrap;}
+  .journal-mood-row textarea {flex-basis:100%;}
+}
+.notebook-column-head .notebook-column-title {color:var(--ink);font-size:15px;font-weight:760;padding-block:1px;}
+.notebook-column .note-checklist {padding-top:1px;}
+.notebook-column .notebook-text-row:first-child .rich-note-field {padding-top:0;}
+.notebook-row-divider {cursor:grab;}
+.notebook-row-divider:active {cursor:grabbing;}
+.notebook-row-resize {position:absolute;inset:-2px 0 -2px auto;width:19px;cursor:ns-resize;}
+.notebook-row-resize::after {content:"";position:absolute;right:4px;top:4px;width:9px;border-block:1px solid var(--muted);height:2px;opacity:0;}
+.notebook-row-divider:is(:hover,:focus-visible) .notebook-row-resize::after {opacity:1;}
+.notebook-text-row[data-row-selected] .notebook-row-divider {background:var(--green-soft);border-color:var(--green);}
+.notebook-text-row[data-row-target] {box-shadow:inset 0 2px var(--green);}
+
+.journal-layout-field-header button {
+  display:inline-grid;place-items:center;padding:3px;border:0;border-radius:4px;
+  background:none;color:inherit;cursor:pointer;
+}

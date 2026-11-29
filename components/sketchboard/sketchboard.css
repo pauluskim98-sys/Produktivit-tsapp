@@ -268,13 +268,7 @@
   font-size: 14px;
   line-height: 1.6;
 }
-.lm-draw-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  cursor: crosshair;
-  touch-action: none;
-}
+.lm-canvas.lm-drawing .react-flow__pane { cursor:crosshair; }
 .lm-draft {
   position: fixed;
   pointer-events: none;
@@ -2274,3 +2268,18 @@
 .lm-library-list {display:grid; gap:4px; max-height:42vh; overflow:auto; margin-bottom:8px;}
 .lm-library-list > button {display:grid; grid-template-columns:18px minmax(0,1fr) auto; text-align:left; width:100%; padding:7px;}
 .lm-library-list small {color:var(--lm-muted);}
+
+.lm-bottom .lm-tool-options[data-tool-anchored] {
+  position:fixed;right:auto;bottom:auto;transform:none;
+  max-height:calc(100vh - 85px);overflow:auto;
+}
+.lm-app:not(.lm-dark) {
+  --lm-bg:color-mix(in srgb,var(--lm-accent) 4%,#fafbf8);
+  --lm-panel:color-mix(in srgb,var(--lm-accent) 3%,white);
+  --lm-line:color-mix(in srgb,var(--lm-accent) 16%,#f2f4f1);
+}
+.lm-app.lm-dark {
+  --lm-bg:color-mix(in srgb,var(--lm-accent) 8%,#1b211e);
+  --lm-panel:color-mix(in srgb,var(--lm-accent) 11%,#232b25);
+  --lm-line:color-mix(in srgb,var(--lm-accent) 27%,#333c36);
+}

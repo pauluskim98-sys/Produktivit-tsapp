@@ -86,12 +86,14 @@ export function noteWithTasks(value:string,todos:Todo[],titled=false) {
   const next=prefix+JSON.stringify([...lines,...todos.filter((todo)=>!lines.some((line)=>line.taskId===todo.id)).map((todo)=>({text:todo.title,box:false,taskId:todo.id}))]);
   if(next.length>10000)throw new Error("Die Notiz ist voll.");return next;
 }
-export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, titleTrailing }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; titleTrailing?:React.ReactNode }) {
+export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, titleTrailing, afterTitle, afterText }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; titleTrailing?:React.ReactNode; afterTitle?:React.ReactNode; afterText?:React.ReactNode }) {
   const latest = useRef(value); latest.current = value;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [headingIndex,setHeadingIndex]=useState<number|null>(null);
   const [rowMenu,setRowMenu]=useState<number|null>(null);
+  const [selectedRow,setSelectedRow]=useState<number|null>(null);
+  const [rowTarget,setRowTarget]=useState<number|null>(null);
   const [menu,setMenu] = useState<number|null>(null);
   const [todoWidth,setTodoWidth]=useState(57);
   const widthRef=useRef(57);
@@ -134,6 +136,15 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   },[menu]);
   const rowDrag=useRef<AbortController|null>(null);
   useEffect(()=>()=>rowDrag.current?.abort(),[]);
+  useEffect(()=>{
+    if(selectedRow===null)return;
+    const deselect=(event:PointerEvent)=>{
+      if(event.target instanceof Element && !event.target.closest(".notebook-row-divider,.notebook-row-context"))
+        setSelectedRow(null);
+    };
+    document.addEventListener("pointerdown",deselect,true);
+    return ()=>document.removeEventListener("pointerdown",deselect,true);
+  },[selectedRow]);
   const fields=useRef<(HTMLTextAreaElement|null)[]>([]);
   const lines=readNoteLines(value);
   const titleIndex=columnHeader ? columnHeadingIndex(lines,columnHeader.legacyTitle) : -1;
@@ -152,6 +163,56 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     ? lines.findIndex((line,index)=>index!==titleIndex && !line.taskId && !line.picture && !line.mood && !line.lesson && !noteAttachment(line.text))
     : -1;
   function commit(next:Line[]) { const serialized=prefix+JSON.stringify(next.length ? next : [blank("",todoMode)]); if(serialized.length>10000) {setError("Die Notiz ist voll.");return;} setError("");onChange(serialized); }
+  function moveRow(from:number,to:number) {
+    if(to===from || !lines[to])return;
+    const next=[...lines];
+    next.splice(to,0,...next.splice(from,1));
+    commit(next);setSelectedRow(to);
+    requestAnimationFrame(()=>{
+      split.current?.querySelector<HTMLElement>(`[data-notebook-row-index="${to}"] .notebook-row-divider`)?.focus({preventScroll:true});
+    });
+  }
+  function deleteRow(index:number) {
+    commit(lines.filter((_,i)=>i!==index));
+    setRowMenu(null);setSelectedRow(null);
+  }
+  function beginRowDrag(event:React.PointerEvent<HTMLDivElement>, index:number) {
+    if(event.button!==0)return;
+    event.preventDefault();event.stopPropagation();
+    const handle=event.currentTarget;
+    const row=handle.parentElement;
+    const container=row?.parentElement;
+    if(!row || !container)return;
+    handle.focus({preventScroll:true});setSelectedRow(index);
+    const resizing=(event.target as Element).closest(".notebook-row-resize") || event.shiftKey;
+    const start=event.clientY, height=row.getBoundingClientRect().height, pointer=event.pointerId;
+    const nextHeight=(y:number)=>Math.max(26,Math.round(height+y-start));
+    rowDrag.current?.abort();
+    const controller=new AbortController();
+    rowDrag.current=controller;
+    const options={signal:controller.signal,capture:true};
+    let target=index;
+    const cancel=()=>{
+      controller.abort();rowDrag.current=null;setRowTarget(null);
+      row.style.minHeight=lines[index].height ? lines[index].height+"px" : "";
+    };
+    window.addEventListener("pointermove",move=>{
+      if(move.pointerId!==pointer || Math.abs(move.clientY-start)<4)return;
+      if(resizing){row.style.minHeight=nextHeight(move.clientY)+"px";return;}
+      const hit=document.elementFromPoint(move.clientX,move.clientY)?.closest<HTMLElement>("[data-notebook-row-index]");
+      if(hit?.parentElement!==container){target=index;setRowTarget(null);return;}
+      target=Number(hit.dataset.notebookRowIndex);
+      setRowTarget(target===index?null:target);
+    },options);
+    window.addEventListener("pointerup",up=>{
+      if(up.pointerId!==pointer)return;
+      cancel();
+      if(resizing && Math.abs(up.clientY-start)>=4)patch(index,{height:nextHeight(up.clientY)});
+      else if(!resizing)moveRow(index,target);
+    },options);
+    window.addEventListener("pointercancel",cancel,options);
+    window.addEventListener("blur",cancel,options);
+  }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
   function insert(i:number, before:string, after:string) { commit([...lines.slice(0,i),{...lines[i],text:before},blank(after,lines[i].box),...lines.slice(i+1)]); requestAnimationFrame(()=>{fields.current[i+1]?.focus();fields.current[i+1]?.setSelectionRange(0,0);}); }
   const removeTodoLine=(index:number)=>{
@@ -207,7 +268,8 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
               event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>(".rich-note-field")?.focus();
             }
           }}/>;
-          return titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
+          const heading=titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
+          return afterTitle ? <>{heading}{afterTitle}</> : heading;
         }
         if(line.taskId && tasks && onTaskOpen){
           const todo=tasks.find((item)=>item.id===line.taskId && item.tags.includes("stored") && noteDate && item.tags.includes(parkedNoteTag(noteDate)));
@@ -313,47 +375,45 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     const editableHeading=(!titled || !!columnHeader || index!==0) && !line.taskId && !line.picture && !noteAttachment(line.text);
     const selectableTodo=Boolean(todoMode && noteDate && line.box && !line.taskId && (line.text || line.done));
     return <div className="notebook-text-row" key={index} style={{minHeight:line.height}}
-      data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined}
+      data-notebook-row-index={index} data-row-selected={selectedRow===index || undefined}
+      data-row-target={rowTarget===index || undefined} data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined}
       data-task-id={selectableTodo ? legacyNoteTodoId(noteDate!,index) : undefined} onContextMenuCapture={event=>{
       if(!editableHeading || headingIndex===index || (event.target as Element).closest("[data-notebook-todo].group-selected") || (event.target as Element).closest("button,label,select,[type=checkbox]"))return;
       const target=event.target;
       const hasSelection=target instanceof HTMLTextAreaElement
         ? target.selectionStart!==target.selectionEnd : !window.getSelection()?.isCollapsed;
-      if(hasSelection)return;
-      event.preventDefault();event.stopPropagation();setRowMenu(index);
+      if(hasSelection && !(target as Element).closest(".notebook-row-divider"))return;
+      event.preventDefault();event.stopPropagation();setSelectedRow(index);setRowMenu(index);
     }}>
       {rowMenu===index && <div className="notebook-row-context selection-toolbar" role="menu" onPointerLeave={()=>setRowMenu(null)}>
         <button type="button" onClick={()=>{setRowMenu(null);setHeadingIndex(index);}}>Überschrift bearbeiten</button>
-        <button type="button" onClick={()=>{setRowMenu(null);commit(lines.filter((_,i)=>i!==index));}}>Zeile löschen</button>
+        <button type="button" onClick={()=>deleteRow(index)}>Zeile löschen</button>
       </div>}
       {line.heading && <button className="notebook-row-heading" type="button" onClick={()=>setHeadingIndex(index)}>{line.heading}</button>}
       {headingIndex===index && <NotebookAddRow initialName={line.heading || ""} onClose={()=>setHeadingIndex(null)}
         onSave={name=>{patch(index,{heading:name || undefined,resizable:true});setHeadingIndex(null);}}/>}
       {renderLineBody(line,index)}
       {columnHeader && editableHeading && (line.resizable || line.heading || line.height) && <div className="notebook-row-divider" role="separator" tabIndex={0}
-        aria-label={`Höhe von Zeile ${index+1}`} aria-orientation="horizontal"
+        aria-label={`Zeile ${index+1} auswählen oder verschieben`} aria-orientation="horizontal"
+        onFocus={()=>setSelectedRow(index)}
         onKeyDown={event=>{
+          if(["Delete","Backspace"].includes(event.key)){
+            event.preventDefault();event.stopPropagation();deleteRow(index);return;
+          }
+          if(event.key==="Escape"){event.stopPropagation();setSelectedRow(null);event.currentTarget.blur();return;}
           if(event.key!=="ArrowUp" && event.key!=="ArrowDown")return;
-          event.preventDefault();
-          patch(index,{height:Math.max(26,(line.height||34)+(event.key==="ArrowUp"?-8:8))});
-        }}
-        onPointerDown={event=>{
-          if(event.button!==0)return;
           event.preventDefault();event.stopPropagation();
-          const row=event.currentTarget.parentElement;
-          if(!row)return;
-          const start=event.clientY, height=row.getBoundingClientRect().height, pointer=event.pointerId;
-          const next=(y:number)=>Math.max(26,Math.round(height+y-start));
-          rowDrag.current?.abort();
-          const controller=new AbortController();
-          rowDrag.current=controller;
-          const options={signal:controller.signal,capture:true};
-          const cancel=()=>{controller.abort();row.style.minHeight=line.height ? line.height+"px" : "";};
-          window.addEventListener("pointermove",move=>{if(move.pointerId===pointer)row.style.minHeight=next(move.clientY)+"px";},options);
-          window.addEventListener("pointerup",up=>{if(up.pointerId===pointer){cancel();if(up.clientY!==start)patch(index,{height:next(up.clientY)});}},options);
-          window.addEventListener("pointercancel",cancel,options);
-          window.addEventListener("blur",cancel,options);
-        }}/>}
+          const direction=event.key==="ArrowUp"?-1:1;
+          if(event.ctrlKey || event.metaKey){
+            const visible=Array.from(event.currentTarget.parentElement?.parentElement?.querySelectorAll<HTMLElement>(":scope > [data-notebook-row-index]") ?? [])
+              .filter(row=>row.getBoundingClientRect().height>0).map(row=>Number(row.dataset.notebookRowIndex));
+            const target=visible[visible.indexOf(index)+direction];
+            if(target!==undefined)moveRow(index,target);
+          } else patch(index,{height:Math.max(26,(line.height||34)+direction*8)});
+        }}
+        onPointerDown={event=>beginRowDrag(event,index)}>
+        <span className="notebook-row-resize" title="Zeilenhöhe ändern" aria-hidden="true" />
+      </div>}
     </div>;
   };
   return <div className={`planner-notepad ${compact?"compact-notepad":""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void upload(Array.from(e.dataTransfer.files)); } }}>
@@ -402,7 +462,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         if(event.target!==event.currentTarget)return;
         const last=Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".rich-note-field,textarea,input.notebook-title")).at(-1);
         last?.focus();
-      }}>{lines.map(renderLine)}</div>}
+      }}>{lines.map(renderLine)}{afterText}</div>}
       {lines.map(({mood})=>mood && <div className="notebook-mood-entry" key={mood.date}>
         <span aria-hidden="true" style={{backgroundColor:moodColors[mood.score]}}/>
         <time dateTime={mood.date}>{mood.date.split("-").reverse().join(".")}</time>

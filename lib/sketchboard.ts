@@ -538,3 +538,18 @@ export function zoomFromBoardWheel(event: Pick<WheelEvent, "ctrlKey" | "deltaMod
   return event.ctrlKey || (event.deltaX === 0 && distance > 0 &&
     (event.deltaMode !== 0 || (distance % 100 === 0 || distance % 120 === 0)));
 }
+
+export function draggedShapeBounds(
+  start: {x:number;y:number},
+  end: {x:number;y:number},
+  kind: ShapeKind,
+  zoom: number,
+) {
+  const minimum = Math.max(10 * zoom, 8);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const side = Math.max(Math.abs(dx), Math.abs(dy), minimum);
+  const width = kind === "circle" ? side : Math.max(Math.abs(dx), minimum);
+  const height = kind === "circle" ? side : Math.max(Math.abs(dy), minimum);
+  return { x:dx < 0 ? start.x-width : start.x, y:dy < 0 ? start.y-height : start.y, width, height };
+}
