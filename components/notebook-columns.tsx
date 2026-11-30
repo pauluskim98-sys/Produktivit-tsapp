@@ -169,6 +169,7 @@ export default function NotebookColumns({ layout, onChange, onRemove, onSettings
 
                   }}
                 />
+                <div className="notebook-column-tools">
                 <button className="notebook-column-action" type="button" aria-label={`Spalte vor Spalte ${index + 1} hinzufügen`}
                   title="Spalte hinzufügen" onClick={()=>insertColumn(index)}><Columns2 size={14}/></button>
                 <button className="notebook-column-action" type="button" title="Zeile hinzufügen" aria-label={`Zeile in Spalte ${index+1} hinzufügen`}
@@ -177,6 +178,7 @@ export default function NotebookColumns({ layout, onChange, onRemove, onSettings
                   onClick={()=>onSettings(column)}><Settings2 size={13}/></button>
                 {(layout.nextWeeklySlot !== undefined || columns.length > 1) && <button className="notebook-column-action" type="button" aria-label={`Spalte ${index + 1} löschen`}
                   onClick={()=>void onRemove(column,layout.columns.filter(item=>item.id!==column.id))}><Trash2 size={13}/></button>}
+                </div>
               </div>
               {columnMenu===column.id && <div className="notebook-column-context selection-toolbar" role="menu" onPointerLeave={()=>setColumnMenu(null)}>
                 <button type="button" onClick={event=>{event.currentTarget.closest(".notebook-column")?.querySelector<HTMLInputElement>(".notebook-column-title")?.focus();setColumnMenu(null);}}>Überschrift bearbeiten</button>

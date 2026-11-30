@@ -64,9 +64,9 @@ export function applyNotebookTemplate(current: NotebookLayout, template: Noteboo
 
 export const moodBands = [
   { through:2, color:"#cd5554", label:"Schlecht" },
-  { through:4, color:"#de822d", label:"Schwierig" },
-  { through:7, color:"#dfb32e", label:"Okay" },
-  { through:10, color:"#479763", label:"Gut" },
+  { through:5, color:"#de822d", label:"Schwierig" },
+  { through:8, color:"#9aaa41", label:"Gut" },
+  { through:10, color:"#479763", label:"Ausgezeichnet" },
 ] as const;
 export type NotebookMood = { date: string; score: number; reason: string; scale?: 10 };
 const legacyMoodScores = [9,6,4,2];

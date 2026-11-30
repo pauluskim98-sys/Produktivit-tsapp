@@ -8,6 +8,10 @@ export const journalStickerKey = "journal-section-stickers";
 export const decisionSticker: JournalSectionSticker = {
   id: "54052d81-44aa-493a-8da1-df9c643e2fac", title: "Decision-Making Journal", color: "#b7d9f5",
 };
+export const learningsSticker: JournalSectionSticker = {
+  id: "5bb4b2da-3183-47bb-bb69-54662858f9e8", title: "Learnings", color: "#d9c4ec",
+};
+export const builtInJournalStickers = [learningsSticker,decisionSticker];
 
 export const journalPageKey = (date: string) => `journal:${date}`;
 export const journalLayoutKey = (date: string) => `journal-layout:${date}`;
@@ -29,7 +33,7 @@ export function readJournalStickers(value?: string): JournalSectionSticker[] {
     const stored: unknown = JSON.parse(value || "[]");
     return Array.isArray(stored) ? stored.filter(item =>
       item && typeof item.title === "string" && uuid.test(item.id) && /^#[0-9a-f]{6}$/i.test(item.color) &&
-      (!item.parent || uuid.test(item.parent)) && item.id !== decisionSticker.id
+      (!item.parent || uuid.test(item.parent)) && !builtInJournalStickers.some(sticker=>sticker.id===item.id)
     ) : [];
   } catch { return []; }
 }
@@ -52,6 +56,37 @@ export function readJournalLayout(value?: string): JournalLayout {
   } catch {
     return {};
   }
+}
+
+export function journalSectionCatalog(notes: Record<string,string>): JournalSectionSticker[] {
+  const sections=new Map<string,JournalSectionSticker>();
+  for(const key of Object.keys(notes).filter(key=>key.startsWith("journal-layout:")).sort()){
+    const layout=readJournalLayout(notes[key]);
+    for(const field of [...(layout.future ?? []),...(layout.day ?? [])]){
+      if(uuid.test(field.id))sections.set(field.id,{...field,color:"#f5da85"});
+    }
+  }
+  for(const sticker of readJournalStickers(notes[journalStickerKey]))sections.set(sticker.id,sticker);
+  for(const sticker of builtInJournalStickers)sections.set(sticker.id,sticker);
+  return [...sections.values()];
+}
+
+export function journalPageSections(notes: Record<string,string>, date: string, catalog: JournalSectionSticker[]): JournalField[] {
+  const sections=new Map<string,JournalField>();
+  const defaults=journalFieldsFor(notes,date);
+  for(const field of defaults)sections.set(field.id,field);
+  for(const id of readPlacedStickers(notes[journalPlacedKey(date)])){
+    const sticker=catalog.find(item=>item.id===id);
+    if(sticker && !sections.has(id))sections.set(id,sticker);
+  }
+  for(const sticker of catalog){
+    if(!sections.has(sticker.id) && notes[journalFieldKey(date,sticker.id)]?.trim())sections.set(sticker.id,sticker);
+  }
+  for(const sticker of builtInJournalStickers){
+    sections.delete(sticker.id);
+    sections.set(sticker.id,sticker);
+  }
+  return [...sections.values()];
 }
 
 export function journalFieldsFor(notes: Record<string, string>, date: string): JournalField[] {

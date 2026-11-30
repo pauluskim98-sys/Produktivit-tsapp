@@ -9,7 +9,7 @@ import type { NotePreferences } from "@/lib/note-todos";
 import PlannerNotepad, { readNoteLines, serializeNoteLines } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
-import { decisionSticker, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPlacedKey, journalStickerKey, readJournalLayout, readJournalMood, readJournalStickers, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
+import { builtInJournalStickers, decisionSticker, learningsSticker, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalLayout, readJournalMood, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
 import NotebookMoodPicker from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
@@ -21,6 +21,7 @@ const blankSurface=(target:Element)=>target.matches(".notebook-journal,.journal-
 
 const dateLabel = (date:string) => parseDate(date).toLocaleDateString("de-DE");
 const stickerDragType="application/x-lifemap-journal-sticker";
+const isBuiltIn=(field:JournalField)=>builtInJournalStickers.some(sticker=>sticker.id===field.id);
 
 function JournalEditor({value,date,preferences,save,dateControls,mood,sections}: {
   value:string;date:string;preferences:NotePreferences;dateControls:ReactNode;save:(text:string)=>Promise<void>;
@@ -84,9 +85,9 @@ function JournalFieldEditor({field,value,noteKey,onSave}:{
   </label>;
 }
 
-function JournalLayoutEditor({fields,onChange,onSave,onSticker,busy}:{
+function JournalLayoutEditor({fields,onChange,onSave,onSticker,available,busy}:{
   fields:JournalField[];onChange:(fields:JournalField[])=>void;
-  onSave:(scope:"day"|"future")=>void;onSticker:(field:JournalField)=>void;busy:boolean;
+  onSave:(scope:"day"|"future")=>void;onSticker:(field:JournalField)=>void;available:JournalField[];busy:boolean;
 }) {
   const dragged=useRef<string|null>(null);
   const [drop,setDrop]=useState<string|null>(null);
@@ -119,6 +120,15 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,busy}:{
     </div>)}
     <button className="secondary-button" type="button" disabled={fields.length>=30}
       onClick={()=>onChange([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/> Feld hinzufügen</button>
+    {!!available.length && <select aria-label="Sticker zum Seitenlayout hinzufügen" value="" disabled={fields.length>=30}
+      onChange={event=>{
+        const sticker=available.find(item=>item.id===event.target.value);
+        if(sticker)onChange([...fields,{id:sticker.id,title:sticker.title}]);
+      }}>
+      <option value="" disabled>Vorhandenen Sticker hinzufügen</option>
+      {available.map(sticker=><option key={sticker.id} value={sticker.id}>{sticker.title}</option>)}
+    </select>}
+    <div className="journal-layout-fixed"><span>Learnings</span><span>Decision-Making Journal</span></div>
     <div className="journal-layout-actions">
       <button className="secondary-button" type="button" disabled={busy} onClick={()=>onSave("day")}>Nur für diesen Tag</button>
       <button className="primary-button" type="button" disabled={busy} onClick={()=>onSave("future")}>Ab diesem Tag</button>
@@ -126,19 +136,18 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,busy}:{
   </section>;
 }
 
-export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,preferences,onDate,onCalendarPeriod,onClose,onSave,onOpenNote,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods}:{
+export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods}:{
   embedded?:boolean;
   startInMood?:boolean;
   calendarMoods?:boolean;
   onToggleCalendarMoods?:()=>void;
   date:string;notes:Record<string,string>;moods:Record<string,NotebookMood>;lessons:NotebookLesson[];
-  weekdayNote?:{key:string;content:string};
   preferences:NotePreferences;onDate:(date:string)=>void;onClose:()=>void;
   onCalendarPeriod:(date:string,view:"week"|"month"|"year")=>void;
-  onSave:(key:string,value:string)=>Promise<void>;onOpenNote:(key:string)=>void;
+  onSave:(key:string,value:string)=>Promise<void>;
 }) {
   const [query,setQuery]=useState("");
-  const [section,setSection]=useState<"page"|"week"|"month"|"moods"|"lessons">(startInMood?"moods":"page");
+  const [section,setSection]=useState<"page"|"week"|"month"|"moods">(startInMood?"moods":"page");
   const [openHeft,setOpenHeft]=useState<string|null>(null);
   const [stickerField,setStickerField]=useState<JournalField|null>(null);
   const [layoutDraft,setLayoutDraft]=useState<JournalField[]|null>(null);
@@ -238,22 +247,19 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
         /^\d{4}-\d{2}-\d{2}$/.test(item.date) && periodRange(item.date)):[]) as Bookmark[];
     } catch {return [];}
   },[notes]);
-  const sectionStickers=useMemo(()=>[decisionSticker,...readJournalStickers(notes[journalStickerKey])],[notes]);
+  const sectionStickers=useMemo(()=>journalSectionCatalog(notes),[notes]);
   const activeHeft=sectionStickers.find(item=>item.id===openHeft);
   const placedStickers=readPlacedStickers(notes[journalPlacedKey(date)]);
   const pages=useMemo(()=>Object.entries(notes).flatMap(([key,content])=>{
-    if(!content || key==="journal-bookmarks" || key===journalStickerKey || key.startsWith("journal-sections:") || key.startsWith("journal-layout:") || key.startsWith("journal-mood:") || key.startsWith("note-folder:") || key.startsWith("day-header:"))return [];
-    const lines=readNoteLines(content);
-    const text=lines.flatMap(line=>[line.heading,line.text,line.mood?.reason,line.lesson?.text]).filter(Boolean).join(" ").trim();
+    if(!content || !/^(?:journal:|journal-field:|journal-heft:)/.test(key))return [];
+    const text=key.startsWith("journal:") ? readNoteLines(content).flatMap(line=>[line.heading,line.text]).filter(Boolean).join(" ").trim() : content.trim();
     return text?[{key,date:key.match(/\d{4}-\d{2}-\d{2}$/)?.[0],text}]:[];
   }),[notes]);
   const search=query.trim().toLocaleLowerCase("de");
   const entries=search?pages.filter(page=>page.text.toLocaleLowerCase("de").includes(search)).slice(0,100):[];
   const selected=parseDate(date);
-  const weekText=weekdayNote && readNoteLines(weekdayNote.content).map(line=>line.text).filter(Boolean).join("\n");
-  const fields=journalFieldsFor(notes,date);
-  const pageFields=[...fields,...sectionStickers.filter(item=>!fields.some(field=>field.id===item.id) && notes[journalFieldKey(date,item.id)]?.trim() && !placedStickers.includes(item.id)),
-    ...placedStickers.flatMap(id=>fields.some(field=>field.id===id)?[]:sectionStickers.filter(item=>item.id===id))];
+  const fields=journalFieldsFor(notes,date).filter(field=>!isBuiltIn(field));
+  const pageFields=journalPageSections(notes,date,sectionStickers);
   const summary=section==="week" || section==="month" ? periodRange(`${section}:${date}`) : null;
   const choose=(next:string)=>{onDate(next);setSection("page");setPreview(null);setQuery("");setLayoutDraft(null);setOpenHeft(null);closeInlineMenu();};
   const report=(err:Error)=>setError(err.message);
@@ -277,9 +283,13 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
     if(!layoutDraft || savingLayout)return;
     const key=journalLayoutKey(date);
     const previous=readJournalLayout(notes[key]);
-    const next=layoutDraft.map((field,index)=>({...field,title:field.title.trim()||`Feld ${index+1}`}));
+    const next=layoutDraft.map(field=>({...field,title:field.title.trim()})).filter(field=>field.title);
     setSavingLayout(true);
     try {
+      const missing=next.filter(field=>!sectionStickers.some(sticker=>sticker.id===field.id));
+      if(missing.length)await onSave(journalStickerKey,JSON.stringify([
+        ...sectionStickers.filter(sticker=>!isBuiltIn(sticker)),...missing.map(field=>({...field,color:stickerColors[0]})),
+      ]));
       await onSave(key,JSON.stringify(scope==="day"?{...previous,day:next}:{future:next}));
       setLayoutDraft(null);
     } catch(err) {setError((err as Error).message);}
@@ -340,7 +350,7 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
     setBookmarkColor(sectionStickers.find(item=>item.id===field?.id)?.color ?? stickerColors[0]);
   };
   const saveSectionSticker=(sticker:JournalSectionSticker)=>onSave(journalStickerKey,JSON.stringify([
-    ...sectionStickers.filter(item=>item.id!==decisionSticker.id && item.id!==sticker.id),sticker,
+    ...sectionStickers.filter(item=>!isBuiltIn(item) && item.id!==sticker.id),sticker,
   ]));
   const openSticker=(item:JournalSectionSticker)=>{
     setOpenHeft(item.id);setLayoutDraft(null);setQuery("");setSection("page");setPreview(null);closeInlineMenu();
@@ -351,7 +361,6 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
             if(parent)openSticker(parent);else choose(date);
           }}><ChevronLeft size={14}/>{activeHeft.parent?"Zum Heft":"Tagebuch"}</button> : <>
             <button type="button" onClick={()=>{setSection("moods");setLayoutDraft(null);setQuery("");closeInlineMenu();}}>Moodtracker</button>
-            <button type="button" onClick={()=>{setSection("lessons");setLayoutDraft(null);setQuery("");closeInlineMenu();}}>Lektionen</button>
           </>}
           {sectionStickers.filter(item=>item.parent===activeHeft?.id).map(item=><div key={item.id} className="journal-sticker">
             <button type="button" className="journal-section-sticker" draggable style={{backgroundColor:item.color,color:"#26342b"}}
@@ -360,8 +369,8 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
               onContextMenu={event=>{event.preventDefault();setMenu(current=>current===item.id?null:item.id);}}>{item.title}</button>
             {menu===item.id && <div className="journal-sticker-actions" role="menu">
               <button type="button" role="menuitem" onClick={()=>placeSticker(item)}>Heute einfügen</button>
-              <button type="button" role="menuitem" onClick={()=>addDefault(item)}>Als Standardabschnitt</button>
-              {item.id!==decisionSticker.id && <button type="button" role="menuitem" onClick={()=>startSticker(item)}>Sticker bearbeiten</button>}
+              {!isBuiltIn(item) && <button type="button" role="menuitem" onClick={()=>addDefault(item)}>Als Standardabschnitt</button>}
+              {!isBuiltIn(item) && <button type="button" role="menuitem" onClick={()=>startSticker(item)}>Sticker bearbeiten</button>}
             </div>}
           </div>)}
           {!activeHeft && bookmarks.map(item=><div key={item.id} className="journal-sticker">
@@ -454,10 +463,10 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
                 const sticker=sectionStickers.find(item=>journalHeftKey(item.id)===entry.key);
                 if(sticker)openSticker(sticker);
               }
-              else onOpenNote(entry.key);
             }}><strong>{entry.date?dateLabel(entry.date):"Notiz"}</strong><span>{entry.text.slice(0,180)}</span></button>)}
             {!entries.length && <p>Keine passenden Einträge.</p>}
-          </div> : layoutDraft ? <JournalLayoutEditor fields={layoutDraft} busy={savingLayout} onChange={setLayoutDraft} onSave={saveLayout} onSticker={startSticker}/>
+          </div> : layoutDraft ? <JournalLayoutEditor fields={layoutDraft} busy={savingLayout} onChange={setLayoutDraft} onSave={saveLayout} onSticker={startSticker}
+            available={sectionStickers.filter(sticker=>!isBuiltIn(sticker) && !sticker.parent && !layoutDraft.some(field=>field.id===sticker.id))}/>
             : activeHeft ? <section className="journal-heft" style={{"--sticker-color":activeHeft.color} as React.CSSProperties}>
               <h3>{activeHeft.title}</h3>
               <JournalFieldEditor key={activeHeft.id} field={activeHeft} noteKey={journalHeftKey(activeHeft.id)}
@@ -467,13 +476,16 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
                   <button type="button" onClick={()=>{choose(page.date!);focusField(activeHeft.id);}}>{dateLabel(page.date!)}</button>
                   <p>{notes[page.key]}</p>
                 </article>)}
+              {activeHeft.id===learningsSticker.id && lessons.map((lesson,index)=><article key={`${lesson.date}:${index}`}>
+                <button type="button" onClick={()=>{choose(lesson.date);focusField(activeHeft.id);}}>{dateLabel(lesson.date)}</button>
+                <p>{lesson.text}</p>
+              </article>)}
             </section>
             : summary ? <div className="journal-period">
               {dateControls}
               <h3>{dateLabel(summary.start)} – {dateLabel(summary.end)}</h3>
               {summary.days.map(day=>{
-                const defaults=journalFieldsFor(notes,day);
-                const dayFields=[...defaults,...sectionStickers.filter(item=>!defaults.some(field=>field.id===item.id))]
+                const dayFields=journalPageSections(notes,day,sectionStickers)
                   .map(field=>({...field,text:notes[journalFieldKey(day,field.id)]})).filter(field=>field.text?.trim());
                 const page=pages.find(entry=>entry.key===journalPageKey(day));
                 const dayLessons=lessons.filter(lesson=>lesson.date===day);
@@ -493,24 +505,21 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
               <MoodTracker date={date} moods={moods} onDay={choose}/>
               {onToggleCalendarMoods && <button className="secondary-button mood-main-calendar-toggle" type="button"
                 aria-pressed={calendarMoods} onClick={onToggleCalendarMoods}>Farben auch im Hauptkalender</button>}
-          </> : section==="lessons" ? <div className="journal-results">
-            {lessons.map((lesson,index)=><button key={`${lesson.date}:${index}`} type="button" onClick={()=>choose(lesson.date)}>
-              <strong>{dateLabel(lesson.date)}</strong><span>{lesson.text}</span>
-            </button>)}
-          </div> : <>
+          </> : <>
             <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences}
               dateControls={dateControls} mood={<JournalMoodRow date={date} value={moods[date]} save={text=>onSave(journalMoodKey(date),text)}/>}
-              sections={<>{pageFields.map(field=>{
-                const key=journalFieldKey(date,field.id);
-                return <JournalFieldEditor key={key} field={field} noteKey={key} value={notes[key]||""} onSave={onSave}/>;
-              })}
+              sections={<>
                 <button className="journal-add-section" type="button" aria-label="Abschnitt hinzufügen" title="Abschnitt hinzufügen"
                   onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
+                {pageFields.map(field=>{
+                const key=journalFieldKey(date,field.id);
+                return <div key={key}>
+                  <JournalFieldEditor field={field} noteKey={key} value={notes[key]||""} onSave={onSave}/>
+                  {field.id===learningsSticker.id && lessons.filter(lesson=>lesson.date===date).map((lesson,index)=>
+                    <p className="journal-day-lesson" key={index}>{lesson.text}</p>)}
+                </div>;
+                })}
               </>} save={text=>onSave(journalPageKey(date),text)}/>
-            {weekText && weekdayNote && <button className="journal-source" type="button" onClick={()=>onOpenNote(weekdayNote.key)}>{weekText}</button>}
-            {lessons.filter(lesson=>lesson.date===date).map((lesson,index)=><p className="journal-day-lesson" key={index}>{lesson.text}</p>)}
-            {pages.filter(page=>page.date===date && page.key!==journalPageKey(date) && !page.key.startsWith("journal-field:") && page.key!==weekdayNote?.key).map(page=>
-              <button className="journal-source" type="button" key={page.key} onClick={()=>onOpenNote(page.key)}>{page.text.slice(0,160)}</button>)}
           </>}
         </main>
         {stickers}

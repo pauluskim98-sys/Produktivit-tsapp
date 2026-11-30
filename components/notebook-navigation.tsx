@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Plus, X } from "lucide-react";
+import { CalendarDays, Plus, X } from "lucide-react";
 import { readNoteLines } from "./planner-notepad";
-import { notebookFolder } from "@/lib/notebook";
+import { notebookFolder, notebookPeriodLabels, notebookPeriods, type NotebookPeriod } from "@/lib/notebook";
 
 export function notebookTitle(key: string, value: string) {
   if (notebookFolder(key))
@@ -26,6 +26,7 @@ export default function NotebookNavigation({
   map,
   setMap,
   onOpen,
+  onOpenPeriod,
   onClose,
   onCreate,
   onSettings,
@@ -43,6 +44,7 @@ export default function NotebookNavigation({
   map: string | null;
   setMap: Dispatch<SetStateAction<string | null>>;
   onOpen: (key: string) => void;
+  onOpenPeriod: (period: NotebookPeriod) => void;
   onClose: (key: string) => void;
   onCreate: (folder?: string) => void;
   onSettings: (key: string) => void;
@@ -246,6 +248,13 @@ export default function NotebookNavigation({
         >
           <Plus size={16} />
         </button>
+        <label className="notebook-period-picker" title="Datierten Notiztab öffnen">
+          <CalendarDays size={15} aria-hidden="true"/>
+          <select aria-label="Datierten Notiztab öffnen" value="" onChange={event=>onOpenPeriod(event.target.value as NotebookPeriod)}>
+            <option value="" disabled>Zeitraum öffnen</option>
+            {notebookPeriods.map(period=><option key={period} value={period}>{notebookPeriodLabels[period]}</option>)}
+          </select>
+        </label>
       </div>
       <button
         className="notepad-size-grip"

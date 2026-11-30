@@ -8445,9 +8445,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   background-color:var(--panel-surface);
 }
 .calendar-bottom-notes,.app-shell .modal {border-color:var(--panel-edge);}
-.app-shell .calendar-bottom-notes :is(.notebook-tab[data-active]:not([data-kind="journal"]):not(.notebook-map-tab),.notebook-column-head) {
-  background-color:var(--surface-soft);
-}
 .app-shell .planning-bar {background:var(--surface-soft);border-color:var(--panel-edge);}
 .app-shell .planning-bar > svg {color:var(--green);}
 
@@ -8497,9 +8494,9 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   box-shadow:0 6px 20px #23332a22;
 }
 .journal-inline-menu .journal-search {margin-left:0;}
-.journal-mood-row {display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;padding:4px 4px 5px;background:var(--journal-paper);}
-.journal-mood-picker {display:flex;align-items:flex-end;gap:5px;min-width:0;}
-.journal-mood-scale {display:flex;flex-wrap:wrap;gap:5px;}
+.journal-mood-row {display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:1px 4px;background:var(--journal-paper);}
+.journal-mood-picker {display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0;}
+.journal-mood-scale {display:flex;align-items:flex-end;flex-wrap:wrap;gap:4px;}
 .journal-mood-band {
   display:grid;justify-items:center;gap:2px;padding:2px 3px;border-radius:6px;
   background:color-mix(in srgb,var(--mood-color) 13%,var(--surface));
@@ -8507,16 +8504,16 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-mood-values {display:flex;gap:1px;}
 .journal-mood-picker button {
-  display:grid;place-items:center;min-width:23px;height:25px;padding:0;
-  border:1px solid transparent;border-radius:5px;background:transparent;color:inherit;cursor:pointer;font-size:12px;
+  display:grid;place-items:center;min-width:20px;height:21px;padding:0;
+  border:1px solid transparent;border-radius:5px;background:transparent;color:inherit;cursor:pointer;font-size:11px;
 }
+.journal-mood-picker .journal-mood-toggle {display:inline-flex;gap:3px;padding:0 3px;color:var(--muted);opacity:0;}
+.journal-mood-row:is(:hover,:focus-within) .journal-mood-toggle,.journal-mood-toggle[aria-expanded="true"] {opacity:1;}
+@media(hover:none) {.journal-mood-picker .journal-mood-toggle {opacity:1;}}
 .journal-mood-face:is(:hover,:focus-visible,[aria-pressed="true"]) {
   background:color-mix(in srgb,currentColor 12%,transparent);
 }
 .journal-mood-face[aria-pressed="true"] {border-color:currentColor;}
-.journal-mood-remove {opacity:0;}
-.journal-mood-picker:is(:hover,:focus-within) .journal-mood-remove {opacity:1;}
-@media (hover:none) {.journal-mood-remove {opacity:1;}}
 .journal-mood-row textarea,.journal-section-field textarea {
   field-sizing:content;width:100%;min-width:0;min-height:30px;padding:3px 5px;resize:none;
   border:0;border-radius:0;outline-offset:0;background:transparent;color:inherit;font:inherit;line-height:1.5;
@@ -8526,8 +8523,8 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   display:block;padding:0 4px;background:var(--journal-paper,var(--surface));cursor:text;
 }
 .journal-section-field strong {display:block;font-weight:740;}
-.journal-section-field[data-written="false"]:not(:focus-within) strong {visibility:hidden;}
-.journal-section-field[data-written="false"]:hover strong {visibility:visible;color:var(--muted);}
+.journal-section-field[data-written="false"]:not(:focus-within) strong {color:var(--muted);opacity:.28;}
+.journal-section-field[data-written="false"]:hover strong {opacity:1;}
 .journal-section-field[data-written="false"]:not(:hover,:focus-within) textarea::placeholder {color:transparent;}
 .journal-add-section {
   display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:5px;
@@ -8558,14 +8555,17 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   display:grid;place-items:center;padding:4px;border:1px solid var(--line);border-radius:5px;
   background:var(--surface);color:var(--ink);cursor:pointer;
 }
-.mood-chart {padding:8px 7px 8px 49px;border:1px solid var(--line);border-radius:7px;background:var(--surface);}
-.mood-chart-axis {display:flex;justify-content:space-between;align-items:center;margin-left:-41px;font-size:11px;color:var(--muted);}
-.mood-chart-values {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));text-align:center;font-size:11px;font-variant-numeric:tabular-nums;}
-.mood-chart-plot {position:relative;}
+.mood-chart {padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);}
+.mood-chart-axis {display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);}
+.mood-chart-scroll {overflow-x:auto;padding:3px 7px 24px 24px;}
+.mood-chart-plot {position:relative;height:184px;min-width:215px;}
+.mood-chart[data-period="year"] .mood-chart-plot {min-width:570px;}
 .mood-chart-plot svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
 .mood-chart-plot svg line {stroke:var(--line);}
 .mood-chart-plot svg polyline {fill:none;stroke:var(--green);stroke-width:1.75;}
-.mood-chart-date {position:absolute;right:100%;margin-right:4px;transform:translateY(-50%);white-space:nowrap;font-size:10px;color:var(--muted);}
+.mood-chart-date,.mood-chart-score {position:absolute;white-space:nowrap;font-size:10px;color:var(--muted);}
+.mood-chart-date {top:100%;margin-top:5px;transform:translateX(-50%);}
+.mood-chart-score {right:100%;margin-right:6px;transform:translateY(-50%);}
 .mood-chart-point {
   position:absolute;transform:translate(-50%,-50%);width:15px;height:15px;padding:0;display:grid;place-items:center;
   background:none;border:0;border-radius:50%;cursor:pointer;
@@ -8592,7 +8592,24 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .mood-tracker-legend i {width:8px;height:8px;border-radius:50%;}
 .mood-main-calendar-toggle {margin:3px 6px;}
 .mood-main-calendar-toggle[aria-pressed="true"] {border-color:var(--green);background:var(--green-soft);}
-.notebook-column-head .notebook-column-title {color:var(--ink);font-size:15px;font-weight:760;padding-block:1px;}
+.calendar-bottom-notes .notebook-tab[data-active] {
+  border-color:currentColor;box-shadow:inset 0 -2px currentColor;color:var(--green);
+  background-color:var(--green-soft);
+}
+.calendar-bottom-notes .notebook-tab[data-active] button:first-child {font-weight:760;}
+.calendar-bottom-notes .notebook-tab[data-kind="journal"][data-active] {color:color-mix(in srgb,#aa7549 85%,var(--ink));}
+.notebook-period-picker {position:relative;display:grid;place-items:center;flex:none;width:28px;color:var(--green);}
+.notebook-period-picker select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
+.notebook-period-picker:focus-within {outline:1px solid currentColor;outline-offset:-1px;border-radius:5px;}
+.calendar-bottom-notes .notebook-column-head {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px;min-height:30px;padding:3px 6px;
+  background:var(--surface);border-bottom:1px solid var(--line);
+}
+.notebook-column-head .notebook-column-title {width:100%;min-height:22px;color:var(--ink);font-size:13px;font-weight:650;padding:1px 2px;}
+.notebook-column-head .notebook-weekday {grid-column:1/-1;}
+.notebook-column-tools {display:flex;align-items:center;gap:1px;visibility:hidden;}
+.notebook-column-head:is(:hover,:focus-within) .notebook-column-tools {visibility:visible;}
+@media(hover:none) {.notebook-column-tools {visibility:visible;}}
 .notebook-column .note-checklist {padding-top:1px;}
 .notebook-column .notebook-text-row:first-child .rich-note-field {padding-top:0;}
 .notebook-row-divider {cursor:grab;}

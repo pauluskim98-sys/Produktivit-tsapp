@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNotebookLayout, defaultTodoTab, initialNotebookSession, moodBand, moodPresentation, notebookColumnKey, notebookFeatures, updateWeeklyNotebookLayout, weeklyNotebookLayout } from "../lib/notebook-layout.ts";
 import { stepCalendarPeriod } from "../lib/calendar-interactions.ts";
-import { notebookColumnParent } from "../lib/notebook.ts";
-import { decisionSticker, isJournalKey, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPlacedKey, journalStickerKey, readJournalMood, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
+import { notebookColumnParent, notebookPeriodKey, notebookPeriodOf, replaceNotebookPeriod, stepNotebookPeriod } from "../lib/notebook.ts";
+import { decisionSticker, learningsSticker, isJournalKey, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalMood, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
 import { parkedNoteTag } from "../lib/planner-day.ts";
 
 test("fresh notebooks start with diary, calendar week, then a checklist", () => {
@@ -157,7 +157,7 @@ test("the 10-point scale distinguishes new scores from legacy moods",()=>{
     assert.match(moodPresentation(mood).label,new RegExp(`^${score}/10`));
   }
   assert.equal(readJournalMood(date,JSON.stringify({date,score:11,scale:10,reason:""})),undefined);
-  assert.deepEqual([1,2,3,4,5,7,8,10].map(moodBand),[0,0,1,1,2,2,3,3]);
+  assert.deepEqual([1,2,3,4,5,6,7,8,9,10].map(moodBand),[0,0,1,1,1,2,2,2,3,3]);
 });
 
 test("date preview scrolling steps across boundaries without changing the displayed period type",()=>{
@@ -165,4 +165,34 @@ test("date preview scrolling steps across boundaries without changing the displa
   assert.equal(stepCalendarPeriod("2027-03-31","month",-1),"2027-02-01");
   assert.equal(stepCalendarPeriod("2024-02-29","year",1),"2025-01-01");
   assert.equal(stepCalendarPeriod("2027-01-03","week",1),"2027-01-04");
+});
+
+test("dated pads replace others of their own period without touching ordinary tabs",()=>{
+  const date="2026-12-31";
+  const week=notebookPeriodKey("week",date);
+  const month=notebookPeriodKey("month",date);
+  const year=notebookPeriodKey("year",date);
+  const tabs=[defaultJournalTab,week,"2026-12-30",month,date,year,defaultTodoTab];
+  assert.deepEqual(replaceNotebookPeriod(tabs,"2027-01-01"),[defaultJournalTab,week,"2027-01-01",month,year,defaultTodoTab]);
+  assert.equal(notebookPeriodOf(defaultJournalTab),undefined);
+  assert.equal(stepNotebookPeriod(week,"week",1),"week:2027-01-04");
+  assert.equal(stepNotebookPeriod(month,"month",1),"month:2027-01-01");
+  assert.equal(stepNotebookPeriod(year,"year",1),"year:2027-01-01");
+  assert.equal(stepNotebookPeriod(date,"day",1),"2027-01-01");
+});
+
+test("the diary reserves two ending sections and shows other sections only when applicable",()=>{
+  const start="2026-11-30", next="2026-12-01";
+  const custom={id:crypto.randomUUID(),title:"Planung"};
+  const optional={id:crypto.randomUUID(),title:"Skizzen",color:"#c9e1bb"};
+  const notes={
+    [start]:"Independent daily note",
+    [journalLayoutKey(start)]:JSON.stringify({future:[custom,decisionSticker]}),
+    [journalStickerKey]:JSON.stringify([optional]),
+    [journalPlacedKey(start)]:JSON.stringify([optional.id]),
+  };
+  const catalog=journalSectionCatalog(notes);
+  assert.equal(catalog.find(item=>item.id===custom.id)?.title,"Planung");
+  assert.deepEqual(journalPageSections(notes,start,catalog).map(item=>item.id),[custom.id,optional.id,learningsSticker.id,decisionSticker.id]);
+  assert.deepEqual(journalPageSections(notes,next,catalog).map(item=>item.id),[custom.id,learningsSticker.id,decisionSticker.id]);
 });

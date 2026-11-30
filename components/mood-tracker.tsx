@@ -13,7 +13,7 @@ const fullDate = new Intl.DateTimeFormat("de-DE",{dateStyle:"full"});
 const shortDate = new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit"});
 const monthDate = new Intl.DateTimeFormat("de-DE",{month:"long"});
 const monthYear = new Intl.DateTimeFormat("de-DE",{month:"long",year:"numeric"});
-const axisX = (score:number) => (score-0.5)*10;
+const scoreY = (score:number) => (10.5-score)*10;
 
 export default function MoodTracker({date,moods,onDay}:{
   date:string;moods:Record<string,NotebookMood>;onDay:(day:string)=>void;
@@ -26,12 +26,12 @@ export default function MoodTracker({date,moods,onDay}:{
   const rangeLabel=period==="year"?start.getFullYear():period==="month"?monthYear.format(start):
     `${shortDate.format(start)} – ${shortDate.format(end)} ${end.getFullYear()}`;
   const rowCount=range.days.length;
-  const axisY=(index:number)=>(index+0.5)/rowCount*100;
+  const dateX=(index:number)=>(index+0.5)/rowCount*100;
   const points=range.days.flatMap((day,index)=>{
     const mood=moods[day];
     if(!mood)return [];
     const {score,color}=moodPresentation(mood);
-    return score?[{day,x:axisX(score),y:axisY(index),color}]:[];
+    return score?[{day,x:dateX(index),y:scoreY(score),color}]:[];
   });
   const months=period==="year"?Array.from({length:12},(_,i)=>dateKey(new Date(start.getFullYear(),i,1))):[range.start];
   const label=(day:string)=>{
@@ -62,24 +62,26 @@ export default function MoodTracker({date,moods,onDay}:{
       <strong aria-live="polite">{rangeLabel}</strong>
       <button type="button" aria-label="Nächster Zeitraum" onClick={()=>setAnchor(stepCalendarPeriod(anchor,period,1))}><ChevronRight size={17}/></button>
     </div>
-    {mode==="chart" ? <div className="mood-chart" role="group" aria-label="Diagramm mit Stimmung auf der horizontalen Achse und Zeit auf der vertikalen Achse">
-      <div className="mood-chart-axis"><span>Zeit ↓</span><strong>Stimmung →</strong></div>
-      <div className="mood-chart-values" aria-hidden="true">{values.map(value=><span key={value}>{value}</span>)}</div>
-      <div className="mood-chart-plot" style={{height:period==="week"?160:period==="month"?290:rowCount*4}}>
+    {mode==="chart" ? <div className="mood-chart" role="group" data-period={period} aria-label="Diagramm mit Zeit auf der X-Achse und Stimmung auf der Y-Achse">
+      <div className="mood-chart-axis"><strong>Stimmung ↑</strong><span>Zeit →</span></div>
+      <div className="mood-chart-scroll">
+      <div className="mood-chart-plot">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {values.map(value=><line key={value} x1={axisX(value)} x2={axisX(value)} y1={0} y2={100} vectorEffect="non-scaling-stroke"/>)}
+          {values.map(value=><line key={value} x1={0} x2={100} y1={scoreY(value)} y2={scoreY(value)} vectorEffect="non-scaling-stroke"/>)}
           <polyline points={points.map(({x,y})=>`${x},${y}`).join(" ")} vectorEffect="non-scaling-stroke"/>
         </svg>
+        {values.map(value=><span key={value} className="mood-chart-score" style={{top:`${scoreY(value)}%`}}>{value}</span>)}
         {range.days.map((day,index)=>{
           const date=parseDate(day);
           if(period==="year" ? date.getDate()!==1 : period==="month" && index%5!==0)return null;
-          return <span key={day} className="mood-chart-date" style={{top:`${axisY(index)}%`}}>{period==="year"?monthDate.format(date).slice(0,3):shortDate.format(date)}</span>;
+          return <span key={day} className="mood-chart-date" style={{left:`${dateX(index)}%`}}>{period==="year"?monthDate.format(date).slice(0,3):shortDate.format(date)}</span>;
         })}
         {points.map(({day,x,y,color})=><button key={day} type="button" className="mood-chart-point"
           title={label(day)} aria-label={label(day)}
-          style={{left:`${x}%`,top:`${y}%`,height:`min(15px,${100/rowCount}%)`,"--mood-color":color} as React.CSSProperties}
+          style={{left:`${x}%`,top:`${y}%`,width:`min(15px,${100/rowCount}%)`,"--mood-color":color} as React.CSSProperties}
           onClick={()=>onDay(day)}/>)}
         {!points.length && <span className="mood-chart-empty">Keine Stimmungseinträge in diesem Zeitraum.</span>}
+      </div>
       </div>
     </div> : <div className="mood-calendar" data-period={period}>
       {months.map(month=>{

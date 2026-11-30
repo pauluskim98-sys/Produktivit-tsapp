@@ -23,7 +23,7 @@ import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
 import { hasMatchingCalendarTitle, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
-import { dayHeaderNoteKey, notebookColumnParent, notebookFolder } from "@/lib/notebook";
+import { dayHeaderNoteKey, notebookColumnParent, notebookFolder, notebookPeriodKey, notebookPeriodLabels, notebookPeriodOf, replaceNotebookPeriod, stepNotebookPeriod } from "@/lib/notebook";
 import { autoSchedule, scheduleUntimedOnSave } from "@/lib/auto-schedule";
 import { goalRange } from "@/lib/goals";
 import ResourceDrawer from "./resource-drawer";
@@ -541,14 +541,13 @@ export default function Planner() {
     [dark, setDark] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
   const plannerNotePeriod:TaskPeriod=overview==="day"?"day":overview==="month" || overview==="year"?"month":"week";
-  const calendarNoteKeys = [anchor, `week:${periodRange(`week:${anchor}`)!.start}`, `month:${periodRange(`month:${anchor}`)!.start}`];
-  const [notebookHome, setNotebookHome] = useState(calendarNoteKeys[1]);
+  const [notebookHome, setNotebookHome] = useState(()=>notebookPeriodKey("week",anchor));
+  const lastNotebookAnchor=useRef(anchor);
   const [notebookReady, setNotebookReady] = useState(false);
   const [notebookMap,setNotebookMap]=useState<string|null>(null);
   const [notebookLayouts,setNotebookLayouts] = useState<Record<string,NotebookLayout>>({});
   const [sharedWeeklyLayout,setSharedWeeklyLayout]=useState<NotebookLayout>();
   const [notebookTemplates,setNotebookTemplates] = useState<NotebookTemplate[]>([]);
-  const [highlightedNotebookDay,setHighlightedNotebookDay] = useState<string|null>(null);
   const [columnSettings,setColumnSettings] = useState<NotebookColumn|null>(null);
   const [notebookSettings,setNotebookSettings] = useState<string|null>(null);
   const [noteTabs,setNoteTabs]=useState<string[]>([]);
@@ -605,11 +604,15 @@ export default function Planner() {
   },[state.dayNotes]);
   useEffect(() => {
     const storedHome=localStorage.getItem("lifemap-notebook-home");
-    const home=storedHome && periodRange(storedHome) ? storedHome : calendarNoteKeys[1];
+    const home=notebookPeriodKey("week",anchor);
     const fresh=!storedHome && !localStorage.getItem("lifemap-notebook-session");
     const session=fresh ? initialNotebookSession(home) : readNotebookSession();
-    setNoteTabs(session.orderedTabs && session.tabs.includes(home) ? session.tabs : [home,...session.tabs.filter(key=>key!==home)]);
-    setActiveNote(session.active);
+    const savedTabs=session.orderedTabs ? session.tabs : [home,...session.tabs];
+    let restored=savedTabs.reduce((tabs,key)=>replaceNotebookPeriod(tabs,key),[] as string[]);
+    if(session.active && session.tabs.includes(session.active))restored=replaceNotebookPeriod(restored,session.active);
+    restored=replaceNotebookPeriod(restored,home);
+    setNoteTabs(restored);
+    setActiveNote(session.active && notebookPeriodOf(session.active)==="week"?home:session.active);
     setNotebookLayouts(session.layouts);
     setNotebookHome(home);
     try {
@@ -624,6 +627,20 @@ export default function Planner() {
     try {setNotebookTemplates(JSON.parse(localStorage.getItem("lifemap-notebook-templates") || "[]"));} catch {}
     setNotebookReady(true);
   }, []);
+  useEffect(()=>{
+    if(!notebookReady || anchor===lastNotebookAnchor.current)return;
+    const previous=lastNotebookAnchor.current;
+    lastNotebookAnchor.current=anchor;
+    const follow=(key:string)=>{
+      const period=notebookPeriodOf(key);
+      return period && notebookPeriodKey(period,previous)!==notebookPeriodKey(period,anchor)
+        ? notebookPeriodKey(period,anchor):key;
+    };
+    setNoteTabs(tabs=>tabs.map(follow));
+    setNotebookHome(follow);
+    setActiveNote(key=>key && follow(key));
+    setSelectedNotes([]);
+  },[anchor,notebookReady]);
   useEffect(() => {
     if(notebookReady)localStorage.setItem("lifemap-notebook-home",notebookHome);
     if (notebookReady) localStorage.setItem("lifemap-notebook-session", JSON.stringify({
@@ -647,9 +664,9 @@ export default function Planner() {
   const plannerNoteKey = activeNote && availableTabs.includes(activeNote) ? activeNote : notebookHome;
   const visibleNoteTabs = [...new Set([...availableTabs,notebookHome])];
   const currentNotebookLayout = weeklyNotebookLayout(plannerNoteKey,notebookLayouts[plannerNoteKey],sharedWeeklyLayout);
-  const automaticWeek = plannerNoteKey.startsWith("week:");
-  const notebookWeekDay=(index:number)=>dateKey(addDays(parseDate(automaticWeek ? plannerNoteKey.slice(5) :
-    periodRange(`week:${highlightedNotebookDay || anchor}`)!.start),index));
+  const activeNotebookPeriod = notebookPeriodOf(plannerNoteKey);
+  const automaticWeek = activeNotebookPeriod==="week";
+  const notebookWeekDay=(index:number)=>dateKey(addDays(parseDate(plannerNoteKey.slice(5)),index));
   const emitNotebookChange=(keys:string[],kind:"heading"|"row"|"mood"|"lesson",value:string|NotebookMood|NotebookLesson)=>
     window.dispatchEvent(new CustomEvent("lifemap-notebook-change",{detail:{keys,kind,value}}));
   const saveJournalNote=async(key:string,content:string)=>{
@@ -676,42 +693,25 @@ export default function Planner() {
   }
   const openNote=(key:string)=>{
     setNotebookMap(null);
-    setHighlightedNotebookDay(null);
-    setNoteTabs((current)=>current.includes(key)?current:[...current,key]);
+    if(notebookPeriodOf(key)==="week")setNotebookHome(key);
+    setNoteTabs(current=>replaceNotebookPeriod(current,key));
     setActiveNote(key);
     setFreshNote(null);
   };
-  const openWeekNote=(day:string,highlight=true)=>{
-    const key=`week:${periodRange(`week:${day}`)!.start}`;
-    setNotebookHome(key);
+  const openPeriodNote=(key:string)=>{
     openNote(key);
-    if(key!==notebookHome)setNoteTabs(current=>{
-      const next=current.filter(item=>item!==key);
-      const index=next.indexOf(notebookHome);
-      if(index<0)return [...next,key];
-      next[index]=key;
-      return next;
-    });
-    setHighlightedNotebookDay(highlight?day:null);
     setNotesPosition("open");
   };
   function renderJournal(date:string,embedded=false){
-    const weekKey=`week:${periodRange(`week:${date}`)!.start}`;
-    const layout=weeklyNotebookLayout(weekKey,notebookLayouts[weekKey],sharedWeeklyLayout);
-    const column=layout.columns.find(column=>column.weekday===(parseDate(date).getDay()+6)%7);
-    const noteKey=column && notebookColumnKey(weekKey,column.id);
     return <NotebookJournal key={!embedded && journalStartsInMood?"moods":"journal"} date={date} embedded={embedded} notes={state.dayNotes}
       startInMood={!embedded && journalStartsInMood} calendarMoods={moodView}
       onToggleCalendarMoods={()=>setMoodView(current=>!current)}
       moods={notebookMoods} lessons={notebookLessons} preferences={notePreferences}
-      weekdayNote={noteKey ? {key:noteKey,content:state.dayNotes[noteKey]||""} : undefined}
       onDate={embedded?setNotebookJournalDate:setJournalDate}
       onCalendarPeriod={(day,view)=>{
         setAnchor(day);setMobileDay(day);setDatePreview(null);setOverview(view==="week"?null:view);
       }} onClose={()=>setJournalDate(null)}
-      onSave={saveJournalNote} onOpenNote={key=>{
-        setJournalDate(null);openNote(notebookColumnParent(key) ?? key);setNotesPosition("open");
-      }}/>;
+      onSave={saveJournalNote}/>;
   }
   const closeNote=(key:string)=>{
     if(key===plannerNoteKey)setActiveNote(null);
@@ -902,6 +902,15 @@ export default function Planner() {
   const [notePreferences,setNotePreferences]=useState(defaultNotePreferences);
   const [noteSettingsOpen,setNoteSettingsOpen]=useState(false);
   const [noteToday,setNoteToday]=useState(()=>dateKey(new Date()));
+  const previousToday=useRef(noteToday);
+  useEffect(()=>{
+    const previous=previousToday.current;
+    previousToday.current=noteToday;
+    if(previous!==noteToday && anchor===previous){
+      setAnchor(noteToday);
+      setMobileDay(noteToday);
+    }
+  },[noteToday,anchor]);
   useEffect(()=>{
     try{
       const saved=JSON.parse(localStorage.getItem("lifemap-note-preferences") || "null") as NotePreferences|null;
@@ -2142,6 +2151,24 @@ export default function Planner() {
     },
     [overview],
   );
+  useEffect(()=>{
+    const onArrow=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (event.key!=="ArrowLeft" && event.key!=="ArrowRight") ||
+        picked || selected || newOpen || dayPanel || planning || settings || calendarEventEdit || calendarSettings || zoneEdit ||
+        journalDate || notebookSettings || columnSettings || notebookRowColumn ||
+        document.querySelector('[aria-modal="true"],[role="menu"]') ||
+        (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=separator],.calendar-bottom-notes,.resource-drawer,.shortcut-welcome")))return;
+      event.preventDefault();
+      navigate(event.key==="ArrowLeft"?-1:1);
+    };
+    window.addEventListener("keydown",onArrow);
+    return ()=>window.removeEventListener("keydown",onArrow);
+  },[navigate,picked,selected,newOpen,dayPanel,planning,settings,calendarEventEdit,calendarSettings,zoneEdit,journalDate,notebookSettings,columnSettings,notebookRowColumn]);
+
+  const stepActiveNote=(direction:number)=>{
+    if(activeNotebookPeriod)openPeriodNote(stepNotebookPeriod(plannerNoteKey,activeNotebookPeriod,direction));
+  };
 
   const inboxAdd: React.ComponentProps<typeof LifeInbox>["onAdd"] = async (
     title,
@@ -2242,11 +2269,11 @@ export default function Planner() {
 
   usePanelSwipe({
     navigate,
-    stepNotes:automaticWeek ? direction=>{
+    stepNotes:activeNotebookPeriod && !notebookMap ? direction=>{
       const now=performance.now();
       if(now-notebookSwipeAt.current<650)return;
       notebookSwipeAt.current=now;
-      openWeekNote(dateKey(addDays(parseDate(plannerNoteKey.slice(5)),direction*7)),false);
+      stepActiveNote(direction);
     } : undefined,
     openDetail: () => {
       if (picked && state.todos.some((todo) => todo.id === picked))
@@ -2783,7 +2810,7 @@ export default function Planner() {
                       ))}
                     <TaskList id={key} todos={[]} onOpen={setSelected} onToggle={toggle}>
                     <DayNote day={key} onOpenNote={()=>{
-                      openNote(key);setNotesPosition("open");
+                      openPeriodNote(key);
                     }} value={state.dayNotes[dayHeaderNoteKey(key)] ?? ""}
                       onSave={content=>saveJournalNote(dayHeaderNoteKey(key),content)}/>
                     </TaskList>
@@ -2808,6 +2835,7 @@ export default function Planner() {
                   openNote(key);
                   if(visibleNotesPosition==="below" && !notesPanelRef.current?.closest("main")?.scrollTop)toggleNotes();
                 }} onClose={closeNote} onSettings={setNotebookSettings}
+                onOpenPeriod={period=>openPeriodNote(notebookPeriodKey(period,anchor))}
                 onCreate={(folder="root")=>{void (async()=>{
                   const date=`note:${folder}:${crypto.randomUUID()}`;
                   const content="";
@@ -2828,7 +2856,6 @@ export default function Planner() {
                 onHeading={(column,title)=>emitNotebookChange([notebookColumnKey(plannerNoteKey,column.id)],"heading",title)}
                 onAddRow={column=>setNotebookRowColumn(column.id)}
                 onJournal={automaticWeek ? index=>setJournalDate(notebookWeekDay(index)) : undefined}
-                highlight={highlightedNotebookDay ? (parseDate(highlightedNotebookDay).getDay()+6)%7 : undefined}
                 renderLesson={(column,index)=>{
                   if(!notebookFeatures(currentNotebookLayout,column).lessons)return null;
                   const day=notebookWeekDay(index);
@@ -2878,7 +2905,7 @@ export default function Planner() {
                 <input type="file" multiple disabled={!currentNotebookLayout.columns.length} aria-label="Datei an Notepad anhängen" onChange={event=>{
                   const files=Array.from(event.target.files || []);
                   if(!files.length)return;
-                  const targetDay=highlightedNotebookDay || noteToday;
+                  const targetDay=noteToday;
                   const dayIndex=(parseDate(targetDay).getDay()+6)%7;
                   const dayColumn=automaticWeek && currentNotebookLayout.columns.find(column=>column.weekday===dayIndex && notebookFeatures(currentNotebookLayout,column).weekdays);
                   const id=dayColumn ? dayColumn.id : lastNotebookColumn.current[plannerNoteKey];
@@ -2887,9 +2914,9 @@ export default function Planner() {
                   event.target.value="";
                 }}/>
               </label>
-              {automaticWeek && <div className="notebook-week-navigation">
-                <button type="button" aria-label="Vorherige Notizwoche" onClick={()=>openWeekNote(dateKey(addDays(parseDate(plannerNoteKey.slice(5)),-7)),false)}><ArrowLeft size={14}/></button>
-                <button type="button" aria-label="Nächste Notizwoche" onClick={()=>openWeekNote(dateKey(addDays(parseDate(plannerNoteKey.slice(5)),7)),false)}><ArrowRight size={14}/></button>
+              {activeNotebookPeriod && <div className="notebook-week-navigation" aria-label={`Notizzeitraum · ${notebookPeriodLabels[activeNotebookPeriod]}`}>
+                <button type="button" aria-label="Vorheriger Notizzeitraum" title="Vorheriger Notizzeitraum" onClick={()=>stepActiveNote(-1)}><ArrowLeft size={14}/></button>
+                <button type="button" aria-label="Nächster Notizzeitraum" title="Nächster Notizzeitraum" onClick={()=>stepActiveNote(1)}><ArrowRight size={14}/></button>
               </div>}
               {notebookFeatures(currentNotebookLayout).todo && state.todos.some(todo=>waitingNoteTodo(todo,noteToday) && !todo.done) &&
                 <details className="notebook-previous-todos">
