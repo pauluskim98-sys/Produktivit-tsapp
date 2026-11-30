@@ -1,5 +1,5 @@
 import { isDateKey } from "./dates.ts";
-import { moodColors, type NotebookMood } from "./notebook-layout.ts";
+import { normalizeMood, type NotebookMood } from "./notebook-layout.ts";
 
 export type JournalField = { id: string; title: string };
 export type JournalLayout = { day?: JournalField[]; future?: JournalField[] };
@@ -70,7 +70,6 @@ export function journalFutureFieldsFor(notes: Record<string, string>, date: stri
 export function readJournalMood(date: string, value: string): NotebookMood | undefined {
   try {
     const mood = JSON.parse(value);
-    if (mood?.date === date && Number.isInteger(mood.score) &&
-      mood.score >= 0 && mood.score < moodColors.length && typeof mood.reason === "string") return mood;
+    if (mood?.date === date) return normalizeMood(mood);
   } catch {}
 }

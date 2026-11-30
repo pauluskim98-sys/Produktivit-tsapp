@@ -34,7 +34,8 @@ import NotebookJournal from "./notebook-journal";
 import CalendarSearch, { type CalendarSearchResult } from "./calendar-search";
 import NotebookAddRow from "./notebook-add-row";
 import ColorSwatches from "./color-swatches";
-import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initialNotebookSession, notebookColumnKey, notebookFeatures, readNotebookSession, updateWeeklyNotebookLayout, weeklyNotebookLayout, moodColors, moodLabels, type NotebookLesson, type NotebookMood, type NotebookColumn, type NotebookLayout, type NotebookTemplate } from "@/lib/notebook-layout";
+import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initialNotebookSession, notebookColumnKey, notebookFeatures, readNotebookSession, updateWeeklyNotebookLayout, weeklyNotebookLayout, moodPresentation, type NotebookLesson, type NotebookMood, type NotebookColumn, type NotebookLayout, type NotebookTemplate } from "@/lib/notebook-layout";
+import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
 import PlannerNotepad, { notebookColumnHeading, noteWithTasks, readNoteLines } from "./planner-notepad";
@@ -83,6 +84,7 @@ import {
   shiftTasks,
   moveTaskGroup,
   periodRange,
+  stepCalendarPeriod,
 } from "@/lib/calendar-interactions";
 import { eventPresentation } from "@/lib/subjects";
 import AiPlanner, { AiConnection } from "./ai-planner";
@@ -496,6 +498,12 @@ export default function Planner() {
     await travel();
   };
   const [datePreview, setDatePreview] = useState<string | null>(null);
+  const datePreviewScroll = usePeriodPreviewScroll(direction=>setDatePreview(current=>{
+    if(!current)return null;
+    const [period,day]=current.split(":");
+    if(period!=="month" && period!=="year")return current;
+    return `${period}:${stepCalendarPeriod(day,period,direction)}`;
+  }));
   const [zones,setZones]=useState<CalendarZone[]>([]);
   const [zoneMode,setZoneMode]=useState(false);
   const [zoneEdit,setZoneEdit]=useState<CalendarZone|null>(null);
@@ -549,6 +557,8 @@ export default function Planner() {
   const [activeNote,setActiveNote]=useState<string|null>(null);
   const [freshNote,setFreshNote]=useState<string|null>(null);
   const [journalDate,setJournalDate]=useState<string|null>(null);
+  const [journalStartsInMood,setJournalStartsInMood]=useState(false);
+  useEffect(()=>{if(!journalDate)setJournalStartsInMood(false);},[journalDate]);
   const [notebookJournalDate,setNotebookJournalDate]=useState<string|null>(null);
   useEffect(()=>{
     const url=new URL(location.href);
@@ -690,7 +700,9 @@ export default function Planner() {
     const layout=weeklyNotebookLayout(weekKey,notebookLayouts[weekKey],sharedWeeklyLayout);
     const column=layout.columns.find(column=>column.weekday===(parseDate(date).getDay()+6)%7);
     const noteKey=column && notebookColumnKey(weekKey,column.id);
-    return <NotebookJournal date={date} embedded={embedded} notes={state.dayNotes}
+    return <NotebookJournal key={!embedded && journalStartsInMood?"moods":"journal"} date={date} embedded={embedded} notes={state.dayNotes}
+      startInMood={!embedded && journalStartsInMood} calendarMoods={moodView}
+      onToggleCalendarMoods={()=>setMoodView(current=>!current)}
       moods={notebookMoods} lessons={notebookLessons} preferences={notePreferences}
       weekdayNote={noteKey ? {key:noteKey,content:state.dayNotes[noteKey]||""} : undefined}
       onDate={embedded?setNotebookJournalDate:setJournalDate}
@@ -2524,7 +2536,9 @@ export default function Planner() {
                     {anchor.slice(2, 4)}
                   </button>
                   {datePreview && (
-                    <div className="header-date-preview" data-escape-layer>
+                    <div ref={datePreviewScroll} className="header-date-preview" data-escape-layer>
+                      <strong className="date-preview-label">{datePreview.startsWith("year:")?datePreview.slice(5,9):
+                        parseDate(datePreview.slice(6)).toLocaleDateString("de-DE",{month:"long",year:"numeric"})}</strong>
                       <button
                         hidden
                         data-close
@@ -2563,8 +2577,8 @@ export default function Planner() {
                   Heute
                 </button>
                 <div className="calendar-workspace-links" aria-label="Ansichten">
-                  <button type="button" className="calendar-workspace-link" data-view="journal" title="Tagebuch öffnen (T)" onClick={()=>setJournalDate(anchor)}>Tagebuch</button>
-                  <button type="button" className="calendar-workspace-link" data-view="mood" aria-pressed={moodView} onClick={()=>setMoodView(current=>!current)}>Moodtracker</button>
+                  <button type="button" className="calendar-workspace-link" data-view="journal" title="Tagebuch öffnen (T)" onClick={()=>{setJournalStartsInMood(false);setJournalDate(anchor);}}>Tagebuch</button>
+                  <button type="button" className="calendar-workspace-link" data-view="mood" onClick={()=>{setJournalStartsInMood(true);setJournalDate(anchor);}}>Moodtracker</button>
                   <a className="calendar-workspace-link" data-view="board" href="/lifemap/board" title="Freie LifeMap öffnen">LifeMap</a>
                 </div>
               </div>
@@ -2740,8 +2754,8 @@ export default function Planner() {
                 moods={moodView?notebookMoods:undefined}
                 renderUnscheduled={(key) => (
                   <>
-                    {moodView && notebookMoods[key] && <div className="calendar-week-mood" style={{"--mood-color":moodColors[notebookMoods[key].score]} as React.CSSProperties}>
-                      <strong>{moodLabels[notebookMoods[key].score]}</strong>
+                    {moodView && notebookMoods[key] && <div className="calendar-week-mood" style={{"--mood-color":moodPresentation(notebookMoods[key]).color} as React.CSSProperties}>
+                      <strong>{moodPresentation(notebookMoods[key]).label}</strong>
                       {notebookMoods[key].reason && <span>{notebookMoods[key].reason}</span>}
                     </div>}
                     {eventsFor(key)

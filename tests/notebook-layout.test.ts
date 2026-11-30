@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNotebookLayout, defaultTodoTab, initialNotebookSession, notebookColumnKey, notebookFeatures, updateWeeklyNotebookLayout, weeklyNotebookLayout } from "../lib/notebook-layout.ts";
+import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNotebookLayout, defaultTodoTab, initialNotebookSession, moodBand, moodPresentation, notebookColumnKey, notebookFeatures, updateWeeklyNotebookLayout, weeklyNotebookLayout } from "../lib/notebook-layout.ts";
+import { stepCalendarPeriod } from "../lib/calendar-interactions.ts";
 import { notebookColumnParent } from "../lib/notebook.ts";
 import { decisionSticker, isJournalKey, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPlacedKey, journalStickerKey, readJournalMood, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
 import { parkedNoteTag } from "../lib/planner-day.ts";
@@ -141,6 +142,27 @@ test("journal notes use separate date-validated storage keys",()=>{
   assert.ok(isJournalKey(journalFieldKey(date,crypto.randomUUID())));
   assert.ok(isJournalKey(journalMoodKey(date)));
   assert.equal(isJournalKey(journalLayoutKey("2026-02-31")),false);
-  assert.deepEqual(readJournalMood(date,JSON.stringify({date,score:0,reason:"Gut"})),{date,score:0,reason:"Gut"});
+  assert.deepEqual(readJournalMood(date,JSON.stringify({date,score:0,reason:"Gut"})),{date,score:9,scale:10,reason:"Gut"});
   assert.equal(readJournalMood(date,"null"),undefined);
+});
+
+test("the 10-point scale distinguishes new scores from legacy moods",()=>{
+  const date="2026-11-27";
+  for(const [old,score] of [9,6,4,2].entries()) {
+    assert.equal(readJournalMood(date,JSON.stringify({date,score:old,reason:"alt"}))?.score,score);
+  }
+  for(const score of [1,3,7,10]) {
+    const mood={date,score,scale:10,reason:"neu"} as const;
+    assert.deepEqual(readJournalMood(date,JSON.stringify(mood)),mood);
+    assert.match(moodPresentation(mood).label,new RegExp(`^${score}/10`));
+  }
+  assert.equal(readJournalMood(date,JSON.stringify({date,score:11,scale:10,reason:""})),undefined);
+  assert.deepEqual([1,2,3,4,5,7,8,10].map(moodBand),[0,0,1,1,2,2,3,3]);
+});
+
+test("date preview scrolling steps across boundaries without changing the displayed period type",()=>{
+  assert.equal(stepCalendarPeriod("2026-12-31","month",1),"2027-01-01");
+  assert.equal(stepCalendarPeriod("2027-03-31","month",-1),"2027-02-01");
+  assert.equal(stepCalendarPeriod("2024-02-29","year",1),"2025-01-01");
+  assert.equal(stepCalendarPeriod("2027-01-03","week",1),"2027-01-04");
 });

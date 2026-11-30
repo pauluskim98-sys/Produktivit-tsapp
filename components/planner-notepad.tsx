@@ -1,6 +1,6 @@
 "use client";
 import { sliceNoteRuns } from "@/lib/note-format";
-import { moodColors, moodLabels, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
+import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
 import ColorSwatches from "@/components/color-swatches";
@@ -464,9 +464,9 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         last?.focus();
       }}>{lines.map(renderLine)}{afterText}</div>}
       {lines.map(({mood})=>mood && <div className="notebook-mood-entry" key={mood.date}>
-        <span aria-hidden="true" style={{backgroundColor:moodColors[mood.score]}}/>
+        <span aria-hidden="true" style={{backgroundColor:moodPresentation(mood).color}}/>
         <time dateTime={mood.date}>{mood.date.split("-").reverse().join(".")}</time>
-        <strong>{moodLabels[mood.score]}</strong>
+        <strong>{moodPresentation(mood).label}</strong>
         {mood.reason && <span className="notebook-mood-reason">{mood.reason}</span>}
         <button type="button" aria-label="Stimmung löschen"
           onClick={()=>{commit(lines.filter(line=>line.mood?.date!==mood.date));void onBlur();}}>×</button>

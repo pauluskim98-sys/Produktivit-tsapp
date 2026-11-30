@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
-import { periodRange } from "@/lib/calendar-interactions";
-import { moodColors, moodLabels, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
+import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
+import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import type { NotePreferences } from "@/lib/note-todos";
 import PlannerNotepad, { readNoteLines, serializeNoteLines } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
 import { decisionSticker, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPlacedKey, journalStickerKey, readJournalLayout, readJournalMood, readJournalStickers, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
 import NotebookMoodPicker from "./notebook-mood";
+import MoodTracker from "./mood-tracker";
+import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import { sliceNoteRuns } from "@/lib/note-format";
 
 type Bookmark = { id:string; date:string; title:string; color?:string };
@@ -124,8 +126,11 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,busy}:{
   </section>;
 }
 
-export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,preferences,onDate,onCalendarPeriod,onClose,onSave,onOpenNote,embedded=false}:{
+export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,preferences,onDate,onCalendarPeriod,onClose,onSave,onOpenNote,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods}:{
   embedded?:boolean;
+  startInMood?:boolean;
+  calendarMoods?:boolean;
+  onToggleCalendarMoods?:()=>void;
   date:string;notes:Record<string,string>;moods:Record<string,NotebookMood>;lessons:NotebookLesson[];
   weekdayNote?:{key:string;content:string};
   preferences:NotePreferences;onDate:(date:string)=>void;onClose:()=>void;
@@ -133,13 +138,21 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
   onSave:(key:string,value:string)=>Promise<void>;onOpenNote:(key:string)=>void;
 }) {
   const [query,setQuery]=useState("");
-  const [section,setSection]=useState<"page"|"week"|"month"|"moods"|"lessons">("page");
+  const [section,setSection]=useState<"page"|"week"|"month"|"moods"|"lessons">(startInMood?"moods":"page");
   const [openHeft,setOpenHeft]=useState<string|null>(null);
   const [stickerField,setStickerField]=useState<JournalField|null>(null);
   const [layoutDraft,setLayoutDraft]=useState<JournalField[]|null>(null);
   const [savingLayout,setSavingLayout]=useState(false);
   useEffect(()=>setLayoutDraft(null),[date]);
-  const [preview,setPreview]=useState<"week"|"month"|"year"|null>(null);
+  const [preview,setPreview]=useState<BrowsePeriod|null>(null);
+  const [previewAnchor,setPreviewAnchor]=useState(date);
+  const previewScroll=usePeriodPreviewScroll(direction=>{
+    if(preview)setPreviewAnchor(anchor=>stepCalendarPeriod(anchor,preview,direction));
+  });
+  const showPreview=(period:BrowsePeriod)=>{
+    if(preview!==period)setPreviewAnchor(date);
+    setPreview(period);
+  };
   const [bookmark,setBookmark]=useState<string|null>(null);
   const [bookmarkColor,setBookmarkColor]=useState(stickerColors[0]);
   const [menu,setMenu]=useState<string|null>(null);
@@ -289,17 +302,19 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
     setPreview(null);setDocked(true);onCalendarPeriod(date,view);
   };
   const saveBookmarks=(next:Bookmark[])=>void onSave("journal-bookmarks",JSON.stringify(next)).catch(err=>setError(err.message));
-  const shown=preview ? periodRange(`${preview}:${date}`) : null;
+  const shown=preview ? periodRange(`${preview}:${previewAnchor}`) : null;
   const dateControls=<div className="journal-date" onMouseLeave={()=>setPreview(null)}>
               <button type="button" aria-label="Vorheriger Tag" onClick={()=>stepDate(-1)}><ChevronLeft size={16}/></button>
               {(["week","month","year"] as const).map((period,index)=>
                 <button key={period} type="button"
                   aria-label={`${period==="week"?"Wochen":period==="month"?"Monats":"Jahres"}kalender öffnen`}
-                  onMouseEnter={()=>setPreview(period)} onFocus={()=>setPreview(period)}
+                  onMouseEnter={()=>showPreview(period)} onFocus={()=>showPreview(period)}
                   onClick={()=>enterCalendar(period)}>{index===0?selected.getDate()+".":index===1?selected.toLocaleDateString("de-DE",{month:"long"}):selected.getFullYear()}</button>)}
               <button type="button" aria-label="Nächster Tag" onClick={()=>stepDate(1)}><ChevronRight size={16}/></button>
-              {shown && <div className="journal-date-grid" data-period={preview}>
-                {preview==="year" ? Array.from({length:12},(_,i)=>new Date(selected.getFullYear(),i,1)).map(month=>
+              {shown && <div ref={previewScroll} className="journal-date-grid" data-period={preview}>
+                <strong className="date-preview-label">{preview==="year"?shown.start.slice(0,4):preview==="month"?
+                  parseDate(shown.start).toLocaleDateString("de-DE",{month:"long",year:"numeric"}):`${dateLabel(shown.start)} – ${dateLabel(shown.end)}`}</strong>
+                {preview==="year" ? Array.from({length:12},(_,i)=>new Date(Number(shown.start.slice(0,4)),i,1)).map(month=>
                   <div key={dateKey(month)} className="journal-mini-month"><strong>{month.toLocaleDateString("de-DE",{month:"short"})}</strong>
                     {periodRange(`month:${dateKey(month)}`)?.days.map(day=><button key={day} type="button" title={dateLabel(day)} onClick={()=>choose(day)}>{Number(day.slice(-2))}</button>)}
                   </div>) : shown.days.map(day=><button key={day} type="button" aria-current={day===date?"date":undefined} onClick={()=>choose(day)}>
@@ -466,7 +481,7 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
                 if(!page && !dayFields.length && !dayLessons.length && !mood)return null;
                 return <article key={day}>
                   <button type="button" onClick={()=>choose(day)}>{parseDate(day).toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long"})}</button>
-                  {mood && <p style={{color:moodColors[mood.score]}}>{[moodLabels[mood.score],mood.reason].filter(Boolean).join(" · ")}</p>}
+                  {mood && <p style={{color:moodPresentation(mood).color}}>{[moodPresentation(mood).label,mood.reason].filter(Boolean).join(" · ")}</p>}
                   {page && <div className="journal-period-entry">{readNoteLines(notes[page.key]||"").map(line=>line.text).filter(Boolean).join("\n")}</div>}
                   {dayFields.map(field=><div key={field.id} className="journal-period-entry"><strong>{field.title}</strong><p>{field.text}</p></div>)}
                   {dayLessons.map((lesson,index)=><p key={index}>{lesson.text}</p>)}
@@ -474,12 +489,11 @@ export default function NotebookJournal({date,notes,moods,lessons,weekdayNote,pr
               })}
               {!summary.days.some(day=>moods[day] || lessons.some(lesson=>lesson.date===day) || pages.some(page=>page.date===day &&
                 (page.key.startsWith("journal:") || page.key.startsWith("journal-field:")))) && <p>In diesem Zeitraum gibt es keine Einträge.</p>}
-            </div> : section==="moods" ? <div className="journal-results">
-            {Object.values(moods).sort((a,b)=>b.date.localeCompare(a.date)).map(mood=>
-              <button key={mood.date} type="button" onClick={()=>choose(mood.date)}>
-                <strong style={{color:moodColors[mood.score]}}>{dateLabel(mood.date)} · {moodLabels[mood.score]}</strong><span>{mood.reason}</span>
-              </button>)}
-          </div> : section==="lessons" ? <div className="journal-results">
+            </div> : section==="moods" ? <>
+              <MoodTracker date={date} moods={moods} onDay={choose}/>
+              {onToggleCalendarMoods && <button className="secondary-button mood-main-calendar-toggle" type="button"
+                aria-pressed={calendarMoods} onClick={onToggleCalendarMoods}>Farben auch im Hauptkalender</button>}
+          </> : section==="lessons" ? <div className="journal-results">
             {lessons.map((lesson,index)=><button key={`${lesson.date}:${index}`} type="button" onClick={()=>choose(lesson.date)}>
               <strong>{dateLabel(lesson.date)}</strong><span>{lesson.text}</span>
             </button>)}

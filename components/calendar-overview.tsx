@@ -10,7 +10,7 @@ import { periodRange } from "@/lib/calendar-interactions";
 import PeriodTask from "./period-task";
 import { eventFlag, taskFlag, taskPriority, TASK_COLOR_HEX } from "@/lib/task-colors";
 import { calendarTitle } from "@/lib/calendar-title";
-import { moodColors, moodLabels, type NotebookMood } from "@/lib/notebook-layout";
+import { moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
 import { taskDay } from "@/lib/planner-day";
 const dow = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 type Props = {
@@ -122,7 +122,8 @@ function DateCell({
   ...props
 }: Props & { day: string; compact: boolean }) {
   const mood=props.moods?.[day];
-  const moodTitle=mood ? [moodLabels[mood.score],mood.reason].filter(Boolean).join(" · ") : undefined;
+  const moodDetail=mood && moodPresentation(mood);
+  const moodTitle=mood ? [moodDetail?.label,mood.reason].filter(Boolean).join(" · ") : undefined;
   const scope = useId();
   const { setNodeRef, isOver } = useDroppable({
     id: `period-day:${scope}:${day}`,
@@ -191,7 +192,7 @@ function DateCell({
       data-calendar-date={day}
       data-mood={mood?.score}
       title={moodTitle}
-      style={mood?{"--mood-color":moodColors[mood.score]} as React.CSSProperties:undefined}
+      style={moodDetail?{"--mood-color":moodDetail.color} as React.CSSProperties:undefined}
       data-task-flag={all.some((entry)=>entry.flag==="red")?"red":all.some((entry)=>entry.flag==="yellow")?"yellow":undefined}
       className={`mini-date ${isOver ? "mini-date-over" : ""} ${day === dateKey(new Date()) ? "is-today" : ""}`}
       onClick={(e) => {

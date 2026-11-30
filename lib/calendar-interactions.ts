@@ -1,6 +1,15 @@
 import type { Todo } from "./types";
 import { dateKey, parseDate, addDays, monday, isDateKey } from "./dates.ts";
 import { toMinutes, toTime } from "./schedule.ts";
+export type BrowsePeriod = "week" | "month" | "year";
+
+export function stepCalendarPeriod(anchor: string, period: BrowsePeriod, direction: number): string {
+  const date = parseDate(anchor);
+  if (period === "year") return dateKey(new Date(date.getFullYear() + direction, 0, 1));
+  if (period === "month") return dateKey(new Date(date.getFullYear(), date.getMonth() + direction, 1));
+  return dateKey(addDays(monday(date), direction * 7));
+}
+
 export function periodRange(key: unknown) {
   if (typeof key !== "string") return null;
   const parts = key.split(":");

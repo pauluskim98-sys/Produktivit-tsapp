@@ -8461,7 +8461,10 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .unscheduled-tasks .day-note {display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px;width:100%;min-width:0;}
 .unscheduled-tasks .day-note .day-note-week {width:20px;height:19px;min-height:0;}
 .day-note-inline {display:block;width:100%;min-height:19px;max-height:calc(3.9em + 4px);padding:2px 3px;border-color:transparent;overflow-y:auto;}
+.day-note-inline {color:#b0202b;font-weight:700;}
+:root[data-theme="dark"] .day-note-inline {color:#ff929a;}
 .day-note-inline:focus {background:color-mix(in srgb,var(--surface) 70%,transparent);}
+.date-preview-label {display:block;grid-column:1/-1;padding:2px 4px 5px;color:var(--ink);font-size:12px;font-weight:700;}
 .day-note-error {grid-column:1/-1;}
 
 .journal-inline .notebook-journal {position:relative;padding:0;border:0;}
@@ -8494,11 +8497,18 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   box-shadow:0 6px 20px #23332a22;
 }
 .journal-inline-menu .journal-search {margin-left:0;}
-.journal-mood-row {display:flex;align-items:flex-start;gap:6px;padding:4px 4px 5px;background:var(--journal-paper);}
-.journal-mood-picker {display:flex;align-items:center;gap:5px;flex:none;}
+.journal-mood-row {display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;padding:4px 4px 5px;background:var(--journal-paper);}
+.journal-mood-picker {display:flex;align-items:flex-end;gap:5px;min-width:0;}
+.journal-mood-scale {display:flex;flex-wrap:wrap;gap:5px;}
+.journal-mood-band {
+  display:grid;justify-items:center;gap:2px;padding:2px 3px;border-radius:6px;
+  background:color-mix(in srgb,var(--mood-color) 13%,var(--surface));
+  color:color-mix(in srgb,var(--mood-color) 70%,var(--ink));
+}
+.journal-mood-values {display:flex;gap:1px;}
 .journal-mood-picker button {
-  display:grid;place-items:center;width:30px;height:30px;padding:0;
-  border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;
+  display:grid;place-items:center;min-width:23px;height:25px;padding:0;
+  border:1px solid transparent;border-radius:5px;background:transparent;color:inherit;cursor:pointer;font-size:12px;
 }
 .journal-mood-face:is(:hover,:focus-visible,[aria-pressed="true"]) {
   background:color-mix(in srgb,currentColor 12%,transparent);
@@ -8511,7 +8521,7 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   field-sizing:content;width:100%;min-width:0;min-height:30px;padding:3px 5px;resize:none;
   border:0;border-radius:0;outline-offset:0;background:transparent;color:inherit;font:inherit;line-height:1.5;
 }
-.journal-mood-row textarea {flex:1;}
+.journal-mood-row textarea {flex:1 1 155px;}
 .journal-section-field {
   display:block;padding:0 4px;background:var(--journal-paper,var(--surface));cursor:text;
 }
@@ -8537,9 +8547,51 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .journal-heft article p {margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere;}
 @media(max-width:560px) {
   .journal-inline .journal-body {grid-template-columns:minmax(0,1fr) 100px;gap:4px;}
-  .journal-mood-row {flex-wrap:wrap;}
   .journal-mood-row textarea {flex-basis:100%;}
 }
+.mood-tracker {display:grid;gap:9px;padding:6px;min-width:0;font-size:13px;}
+.mood-tracker h3 {margin:0;font-size:17px;}
+.mood-tracker-controls,.mood-tracker-nav,.mood-tracker-legend {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.mood-tracker-controls button {display:inline-flex;align-items:center;gap:4px;cursor:pointer;}
+.mood-tracker-nav {justify-content:space-between;}
+.mood-tracker-nav button {
+  display:grid;place-items:center;padding:4px;border:1px solid var(--line);border-radius:5px;
+  background:var(--surface);color:var(--ink);cursor:pointer;
+}
+.mood-chart {padding:8px 7px 8px 49px;border:1px solid var(--line);border-radius:7px;background:var(--surface);}
+.mood-chart-axis {display:flex;justify-content:space-between;align-items:center;margin-left:-41px;font-size:11px;color:var(--muted);}
+.mood-chart-values {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));text-align:center;font-size:11px;font-variant-numeric:tabular-nums;}
+.mood-chart-plot {position:relative;}
+.mood-chart-plot svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
+.mood-chart-plot svg line {stroke:var(--line);}
+.mood-chart-plot svg polyline {fill:none;stroke:var(--green);stroke-width:1.75;}
+.mood-chart-date {position:absolute;right:100%;margin-right:4px;transform:translateY(-50%);white-space:nowrap;font-size:10px;color:var(--muted);}
+.mood-chart-point {
+  position:absolute;transform:translate(-50%,-50%);width:15px;height:15px;padding:0;display:grid;place-items:center;
+  background:none;border:0;border-radius:50%;cursor:pointer;
+}
+.mood-chart-point::before {content:"";width:8px;height:8px;border:1px solid var(--surface);border-radius:50%;background:var(--mood-color);}
+.mood-chart-point:is(:hover,:focus-visible) {z-index:1;outline:1px solid var(--ink);}
+.mood-chart-plot:has(.mood-chart-empty) {max-height:140px;}
+.mood-chart-empty {position:absolute;inset:50% 4px auto;transform:translateY(-50%);text-align:center;color:var(--muted);background:var(--surface);}
+.mood-calendar {display:grid;gap:7px;}
+.mood-calendar[data-period="year"] {grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));}
+.mood-calendar-month {padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--surface);}
+.mood-calendar-month h4 {margin:0 0 3px;font-size:12px;}
+.mood-calendar-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;}
+.mood-calendar-grid span {font-size:10px;color:var(--muted);}
+.mood-calendar-day {
+  min-width:0;min-height:25px;padding:2px 0;border:1px solid transparent;border-radius:3px;
+  background:var(--surface-soft);color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums;
+}
+.mood-calendar-day[data-rated="true"] {background:color-mix(in srgb,var(--mood-color) 65%,var(--surface));color:#191c19;}
+.mood-calendar-day:is(:hover,:focus-visible,[aria-current="date"]) {border-color:currentColor;}
+.mood-calendar[data-period="year"] .mood-calendar-day {min-height:19px;font-size:10px;}
+.mood-tracker-legend {font-size:11px;color:var(--muted);}
+.mood-tracker-legend span {display:flex;align-items:center;gap:4px;}
+.mood-tracker-legend i {width:8px;height:8px;border-radius:50%;}
+.mood-main-calendar-toggle {margin:3px 6px;}
+.mood-main-calendar-toggle[aria-pressed="true"] {border-color:var(--green);background:var(--green-soft);}
 .notebook-column-head .notebook-column-title {color:var(--ink);font-size:15px;font-weight:760;padding-block:1px;}
 .notebook-column .note-checklist {padding-top:1px;}
 .notebook-column .notebook-text-row:first-child .rich-note-field {padding-top:0;}

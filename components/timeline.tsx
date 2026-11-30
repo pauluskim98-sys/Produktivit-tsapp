@@ -14,7 +14,7 @@ import FitTitle from "./fit-title";
 import { notePeriod } from "@/lib/note-todos";
 import { NoteTodoCheck } from "./note-todo-board";
 import { Check, GripVertical } from "lucide-react";
-import { moodColors, type NotebookMood } from "@/lib/notebook-layout";
+import { moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
 import type { Todo, CalendarEvent } from "@/lib/types";
 import { zoneOccurs, type CalendarZone } from "@/lib/calendar-zones";
 import { eventFlag, taskFlag, taskPriority } from "@/lib/task-colors";
@@ -936,7 +936,7 @@ export default function Timeline(props: Props) {
             <section
               key={day}
               data-mood={props.moods?.[day]?.score}
-              style={props.moods?.[day]?{"--mood-color":moodColors[props.moods[day].score]} as React.CSSProperties:undefined}
+              style={props.moods?.[day]?{"--mood-color":moodPresentation(props.moods[day]).color} as React.CSSProperties:undefined}
               className={`timeline-day-head ${day === props.mobileDay ? "mobile-active" : ""} ${day === dateKey(new Date()) ? "is-today" : ""}`}
             >
               <div className="timeline-date">
@@ -981,7 +981,7 @@ export default function Timeline(props: Props) {
           return (
             <div
               data-mood={props.moods?.[day]?.score}
-              style={props.moods?.[day]?{"--mood-color":moodColors[props.moods[day].score]} as React.CSSProperties:undefined}
+              style={props.moods?.[day]?{"--mood-color":moodPresentation(props.moods[day]).color} as React.CSSProperties:undefined}
               className={`timeline-day ${day === props.mobileDay ? "mobile-active" : ""} ${day === dateKey(new Date()) ? "is-today" : ""}`}
               key={day}
             >

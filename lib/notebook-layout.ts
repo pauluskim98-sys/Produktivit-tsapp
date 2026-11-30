@@ -62,9 +62,30 @@ export function applyNotebookTemplate(current: NotebookLayout, template: Noteboo
   return {...template, title:current.title, columns:[...columns, ...current.columns.slice(columns.length)]};
 }
 
-export const moodColors = ["#479763", "#dfb32e", "#de822d", "#cd5554"];
-export const moodLabels = ["Gut", "Okay", "Schwierig", "Schlecht"];
-export type NotebookMood = { date: string; score: number; reason: string };
+export const moodBands = [
+  { through:2, color:"#cd5554", label:"Schlecht" },
+  { through:4, color:"#de822d", label:"Schwierig" },
+  { through:7, color:"#dfb32e", label:"Okay" },
+  { through:10, color:"#479763", label:"Gut" },
+] as const;
+export type NotebookMood = { date: string; score: number; reason: string; scale?: 10 };
+const legacyMoodScores = [9,6,4,2];
+
+export function normalizeMood(mood: NotebookMood): NotebookMood | undefined {
+  if (!Number.isInteger(mood.score) || typeof mood.reason !== "string") return;
+  const score = mood.scale === 10 ? mood.score : legacyMoodScores[mood.score];
+  if (score >= 1 && score <= 10) return {...mood,score,scale:10};
+}
+
+export function moodBand(score: number) {
+  return moodBands.findIndex(band=>score<=band.through);
+}
+
+export function moodPresentation(mood: NotebookMood) {
+  const score = normalizeMood(mood)?.score;
+  const band = score ? moodBands[moodBand(score)] : undefined;
+  return {score,color:band?.color,label:band ? `${score}/10 · ${band.label}` : ""};
+}
 export type NotebookLesson = { date: string; text: string };
 
 // Shared slots identify the layout; each week keeps its own note IDs.
