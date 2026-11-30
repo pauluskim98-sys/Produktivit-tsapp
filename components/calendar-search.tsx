@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, Flag, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { dateKey, parseDate } from "@/lib/dates";
+import { dateKey, isDateKey, parseDate, relativeCalendarDay } from "@/lib/dates";
 import { taskDay } from "@/lib/planner-day";
 import { eventFlag, taskPriority } from "@/lib/task-colors";
 import type { CalendarConnection, CalendarEvent, Todo } from "@/lib/types";
@@ -11,6 +11,7 @@ export type CalendarSearchResult = {
   id: string;
   title: string;
   day: string | null;
+  due?: string;
   time: string;
   calendar: string;
   searchable: string;
@@ -35,6 +36,7 @@ export default function CalendarSearch({inputRef, query, onQuery, todos, events,
   const [index,setIndex]=useState(-1);
   const root=useRef<HTMLDivElement>(null);
   const dateLabel=(day:string|null)=>day ? parseDate(day).toLocaleDateString("de-DE") : "Ohne Datum";
+  const today=dateKey(new Date());
   const results=useMemo(()=>{
     const names=new Map(connections.map(calendar=>[calendar.id,calendar.name]));
     const now=new Date();
@@ -43,7 +45,7 @@ export default function CalendarSearch({inputRef, query, onQuery, todos, events,
       ...todos.map(todo=>{
         const day=taskDay(todo);
         return {
-        id:todo.id,title:todo.title,day,time:todo.time,calendar:"LifeMap",
+        id:todo.id,title:todo.title,day,due:isDateKey(todo.deadline)?todo.deadline:undefined,time:todo.time,calendar:"LifeMap",
         searchable:[todo.description,todo.notes,todo.location,...todo.tags].filter(Boolean).join(" "),
           high:taskPriority(todo)==="high",
           upcoming:!!day && !todo.done && !todo.tags.includes("stored") &&
@@ -114,12 +116,15 @@ export default function CalendarSearch({inputRef, query, onQuery, todos, events,
     {open && <div className="calendar-search-popover">
       <div className="calendar-search-caption">{query.trim()?"Suchergebnisse":"Anstehend · hohe Priorität"}</div>
       <div className="calendar-search-results" id="calendar-search-results" role="listbox" aria-label="Kalender-Suchergebnisse">
-        {results.map((result,i)=><button key={`${result.event?"event":"task"}:${result.id}`} type="button" role="option" tabIndex={-1}
+        {results.map((result,i)=>{
+          const date=result.day ?? result.due;
+          return <button key={`${result.event?"event":"task"}:${result.id}`} type="button" role="option" tabIndex={-1}
           id={`calendar-result-${i}`} aria-selected={i===index} onPointerMove={()=>setIndex(i)} onClick={()=>choose(result)}>
           {result.high?<Flag size={15} className="calendar-search-red"/>:<Search size={14}/>}
-          <span><strong>{result.title}</strong><small>{[dateLabel(result.day),result.time,result.calendar].filter(Boolean).join(" · ")}</small></span>
+          <span><strong>{result.title}</strong><small>{[dateLabel(date ?? null),result.time,date && relativeCalendarDay(date,today),result.calendar].filter(Boolean).join(" · ")}</small></span>
           <ArrowUpRight size={14}/>
-        </button>)}
+          </button>;
+        })}
       </div>
       {!results.length && <p>{query.trim()?"Keine passenden Aufgaben oder Termine.":"Keine anstehenden Termine mit hoher Priorität."}</p>}
     </div>}

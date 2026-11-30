@@ -23,7 +23,7 @@ import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
 import { hasMatchingCalendarTitle, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
-import { dayHeaderNoteKey, notebookColumnParent, notebookFolder, notebookPeriodKey, notebookPeriodLabels, notebookPeriodOf, replaceNotebookPeriod, stepNotebookPeriod } from "@/lib/notebook";
+import { dayHeaderNoteKey, notebookColumnParent, notebookFolder, notebookPeriodKey, notebookPeriodLabels, notebookPeriodOf, notebookPeriods, replaceNotebookPeriod, stepNotebookPeriod, type NotebookPeriod } from "@/lib/notebook";
 import { autoSchedule, scheduleUntimedOnSave } from "@/lib/auto-schedule";
 import { goalRange } from "@/lib/goals";
 import ResourceDrawer from "./resource-drawer";
@@ -2835,7 +2835,6 @@ export default function Planner() {
                   openNote(key);
                   if(visibleNotesPosition==="below" && !notesPanelRef.current?.closest("main")?.scrollTop)toggleNotes();
                 }} onClose={closeNote} onSettings={setNotebookSettings}
-                onOpenPeriod={period=>openPeriodNote(notebookPeriodKey(period,anchor))}
                 onCreate={(folder="root")=>{void (async()=>{
                   const date=`note:${folder}:${crypto.randomUUID()}`;
                   const content="";
@@ -3234,7 +3233,13 @@ export default function Planner() {
         title={notebookLayouts[notebookSettings]?.title || notebookTitle(notebookSettings,state.dayNotes[notebookSettings] || "")}
         value={weeklyNotebookLayout(notebookSettings,notebookLayouts[notebookSettings],sharedWeeklyLayout)}
         weeklySettings={notebookSettings.startsWith("week:")}
-        onSave={layout=>{changeNotebookLayout(notebookSettings,layout);setNotebookSettings(null);}}
+        period={notebookPeriodOf(notebookSettings)}
+        onSave={(layout,period)=>{
+          const previous=notebookPeriodOf(notebookSettings);
+          if(period && period!==previous)openPeriodNote(notebookPeriodKey(period,anchor));
+          else changeNotebookLayout(notebookSettings,layout);
+          setNotebookSettings(null);
+        }}
         onClose={()=>setNotebookSettings(null)}
         onGeneral={()=>{setNotebookSettings(null);setNoteSettingsOpen(true);}}
         templates={notebookTemplates}
@@ -3398,8 +3403,9 @@ export default function Planner() {
   );
 }
 const notebookSwatches = ["#ffffff","#e3efe5","#e4edfb","#f9efcb","#f3e7f8"];
-function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templates=[],onSaveTemplate,onDeleteTemplate,onDeleteNote,weeklySettings=false}: {
-  title:string; value:NotebookLayout; column?:NotebookColumn; onSave:(layout:NotebookLayout)=>void; onClose:()=>void; onGeneral?:()=>void;
+function NotebookTabSettings({title,value,column,period,onSave,onClose,onGeneral,templates=[],onSaveTemplate,onDeleteTemplate,onDeleteNote,weeklySettings=false}: {
+  title:string; value:NotebookLayout; column?:NotebookColumn; period?:NotebookPeriod;
+  onSave:(layout:NotebookLayout,period?:NotebookPeriod)=>void; onClose:()=>void; onGeneral?:()=>void;
   templates?:NotebookTemplate[];
   onSaveTemplate?:(name:string,layout:NotebookLayout)=>void;
   onDeleteTemplate?:(id:string)=>void;
@@ -3415,6 +3421,8 @@ function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templa
   }));
   const [count,setCount]=useState(String(value.columns.length));
   const [weekday,setWeekday]=useState(column?.weekday);
+  const [tabPeriod,setTabPeriod]=useState(period);
+  const switchingPeriod=!!tabPeriod && tabPeriod!==period;
   const minimumColumns=weeklySettings ? 0 : draft.features.weekdays ? 7 : 1;
   useDialog(true,"notebook-tab-settings");
   function resolvedLayout():NotebookLayout {
@@ -3431,15 +3439,19 @@ function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templa
             ? {...item,features:draft.features,color:draft.color,design:draft.design,weekday} : item)});
           return;
         }
-        onSave(resolvedLayout());
+        onSave(resolvedLayout(),tabPeriod);
       }}>
       <h2>{weeklySettings && !column?"Layout für alle Wochentabs":title}</h2>
-      {!column && !weeklySettings && <label className="notebook-journal-kind">
+      {!column && <label>Tabtyp<select value={tabPeriod ?? ""} onChange={event=>setTabPeriod(notebookPeriods.find(type=>type===event.target.value))}>
+        {!period && <option value="">{value.kind==="journal"?"Tagebuch":"Notiz"}</option>}
+        {notebookPeriods.map(type=><option key={type} value={type}>{notebookPeriodLabels[type]}</option>)}
+      </select></label>}
+      {!switchingPeriod && !column && !weeklySettings && !period && <label className="notebook-journal-kind">
         <input type="checkbox" checked={draft.kind==="journal"} onChange={event=>setDraft({
           ...draft,kind:event.target.checked?"journal":value.kind==="journal"?"note":value.kind,
         })}/> Tagebuch
       </label>}
-      {draft.kind!=="journal" && <>
+      {!switchingPeriod && draft.kind!=="journal" && <>
       <fieldset className="notebook-feature-options">
         <legend>Funktionen</legend>
         {templates.map(template=><span className="notebook-template-option" key={template.id}>
@@ -3473,9 +3485,6 @@ function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templa
         </>}
       </fieldset>
       {!column && <>
-      {!weeklySettings && <label>Automatisch öffnen<select value={draft.view} onChange={event=>setDraft({...draft,view:event.target.value as NotebookLayout["view"]})}>
-        <option value="">Manuell öffnen</option><option value="week">Wochentab</option><option value="month">Monatstab</option><option value="year">Jahrestab</option>
-      </select></label>}
       <label>Spalten<input type="number" value={count} min={minimumColumns} max={Math.max(50,value.columns.length)} onChange={event=>setCount(event.target.value)}/></label>
       <label>Zusätzliche Zeilen<input type="number" min={0} max={30} value={draft.rows}
         onChange={event=>setDraft({...draft,rows:Math.min(30,Math.max(0,Number(event.target.value)||0))})}/></label>
@@ -3488,7 +3497,7 @@ function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templa
           onChange={event=>setDraft({...draft,color:event.target.value})}/>
       </div>
       </>}
-      {onSaveTemplate && (templateName===null ?
+      {!switchingPeriod && onSaveTemplate && (templateName===null ?
         <button type="button" className="secondary-button" onClick={()=>setTemplateName("")}>Als Vorlage speichern</button> :
         <div className="notebook-save-template">
           <input autoFocus value={templateName} placeholder="Name der Vorlage" aria-label="Name der Vorlage" maxLength={60}
@@ -3501,12 +3510,12 @@ function NotebookTabSettings({title,value,column,onSave,onClose,onGeneral,templa
             onSaveTemplate(templateName.trim(),resolvedLayout());setTemplateName(null);
           }}>Vorlage speichern</button>
         </div>)}
-      {onDeleteNote && <button type="button" className="secondary-button" onClick={()=>{
+      {!switchingPeriod && onDeleteNote && <button type="button" className="secondary-button" onClick={()=>{
         if(confirmDelete)onDeleteNote();else setConfirmDelete(true);
       }}>{confirmDelete?"Notiz und Inhalt jetzt löschen":"Notiz löschen"}</button>}
       <div className="notebook-settings-actions">
         {onGeneral && <button type="button" className="secondary-button" onClick={onGeneral}>Allgemeine Einstellungen</button>}
-        <button type="submit" className="primary-button">Speichern</button>
+        <button type="submit" className="primary-button">{switchingPeriod?"Öffnen":"Speichern"}</button>
       </div>
     </form>
   </div>;

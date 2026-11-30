@@ -141,7 +141,7 @@ export default function NotebookColumns({ layout, onChange, onRemove, onSettings
             const title=heading(column);
             return (
             <section key={column.id} className="notebook-column" data-design={column.design}
-              data-highlighted={hasWeekday && highlight===dayIndex || undefined} data-week-planning={column.planning || undefined}
+              data-highlighted={hasWeekday && highlight===dayIndex || undefined}
               onContextMenu={event=>{
                 if((event.target as Element).closest("input,textarea,[contenteditable],button,.notebook-picture"))return;
                 event.preventDefault();event.stopPropagation();

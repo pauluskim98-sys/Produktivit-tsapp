@@ -17,12 +17,13 @@ export const journalPageKey = (date: string) => `journal:${date}`;
 export const journalLayoutKey = (date: string) => `journal-layout:${date}`;
 export const journalMoodKey = (date: string) => `journal-mood:${date}`;
 export const journalFieldKey = (date: string, id: string) => `journal-field:${id}:${date}`;
+export const journalFreeLineKey = (date: string, id: string) => `journal-line:${id}:${date}`;
 export const journalPlacedKey = (date: string) => `journal-sections:${date}`;
 export const journalHeftKey = (id: string) => `journal-heft:${id}`;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function isJournalKey(key: string): boolean {
-  const pattern = /^(?:journal|journal-layout|journal-mood|journal-sections|journal-field:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\d{4}-\d{2}-\d{2})$/i;
+  const pattern = /^(?:journal|journal-layout|journal-mood|journal-sections|journal-(?:field|line):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\d{4}-\d{2}-\d{2})$/i;
   return key === "journal-bookmarks" || key === journalStickerKey ||
     (key.startsWith("journal-heft:") && uuid.test(key.slice("journal-heft:".length))) ||
     isDateKey(pattern.exec(key)?.[1]);
@@ -80,7 +81,8 @@ export function journalPageSections(notes: Record<string,string>, date: string, 
     if(sticker && !sections.has(id))sections.set(id,sticker);
   }
   for(const sticker of catalog){
-    if(!sections.has(sticker.id) && notes[journalFieldKey(date,sticker.id)]?.trim())sections.set(sticker.id,sticker);
+    if(!sections.has(sticker.id) && (notes[journalFieldKey(date,sticker.id)]?.trim() || notes[journalFreeLineKey(date,sticker.id)]?.trim()))
+      sections.set(sticker.id,sticker);
   }
   for(const sticker of builtInJournalStickers){
     sections.delete(sticker.id);
@@ -102,9 +104,16 @@ export function journalFutureFieldsFor(notes: Record<string, string>, date: stri
   return [];
 }
 
-export function readJournalMood(date: string, value: string): NotebookMood | undefined {
+export function readJournalMoodEntry(date: string, value: string): NotebookMood | {date:string;score:null;reason:string} | undefined {
   try {
     const mood = JSON.parse(value);
-    if (mood?.date === date) return normalizeMood(mood);
+    if (mood?.date !== date) return;
+    if (mood.score === null && typeof mood.reason === "string") return {date,score:null,reason:mood.reason};
+    return normalizeMood(mood);
   } catch {}
+}
+
+export function readJournalMood(date: string, value: string): NotebookMood | undefined {
+  const mood=readJournalMoodEntry(date,value);
+  return mood?.score===null?undefined:mood;
 }

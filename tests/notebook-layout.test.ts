@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNotebookLayout, defaultTodoTab, initialNotebookSession, moodBand, moodPresentation, notebookColumnKey, notebookFeatures, updateWeeklyNotebookLayout, weeklyNotebookLayout } from "../lib/notebook-layout.ts";
 import { stepCalendarPeriod } from "../lib/calendar-interactions.ts";
 import { notebookColumnParent, notebookPeriodKey, notebookPeriodOf, replaceNotebookPeriod, stepNotebookPeriod } from "../lib/notebook.ts";
-import { decisionSticker, learningsSticker, isJournalKey, journalFieldKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalMood, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
+import { decisionSticker, learningsSticker, isJournalKey, journalFieldKey, journalFreeLineKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalMood, readJournalMoodEntry, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
 import { parkedNoteTag } from "../lib/planner-day.ts";
 
 test("fresh notebooks start with diary, calendar week, then a checklist", () => {
@@ -144,6 +144,16 @@ test("journal notes use separate date-validated storage keys",()=>{
   assert.equal(isJournalKey(journalLayoutKey("2026-02-31")),false);
   assert.deepEqual(readJournalMood(date,JSON.stringify({date,score:0,reason:"Gut"})),{date,score:9,scale:10,reason:"Gut"});
   assert.equal(readJournalMood(date,"null"),undefined);
+});
+
+test("free text on a diary line survives independently of a sticker entry or mood rating",()=>{
+  const date="2026-11-27";
+  const freeLine=journalFreeLineKey(date,learningsSticker.id);
+  assert.ok(isJournalKey(freeLine));
+  assert.notEqual(freeLine,journalFieldKey(date,learningsSticker.id));
+  const entry={date,score:null,reason:"Eine freie Zeile"};
+  assert.deepEqual(readJournalMoodEntry(date,JSON.stringify(entry)),entry);
+  assert.equal(readJournalMood(date,JSON.stringify(entry)),undefined);
 });
 
 test("the 10-point scale distinguishes new scores from legacy moods",()=>{
