@@ -1,5 +1,6 @@
 import type { CalendarEvent } from "../types";
-export type CalendarRule = { connectionId:string; kind:"event"|"series"|"title"|"group"|"group-title"; key:string; label:string; title:string; color:string; hidden:number };
+import { readEventDetails } from "./event-edit.ts";
+export type CalendarRule = { connectionId:string; kind:"event"|"series"|"title"|"group"|"group-title"; key:string; label:string; title:string; color:string; hidden:number; details?:string };
 export type NativeCalendarConfig = {id:"lifemap";name:string;color:string;rules:CalendarRule[]};
 export const nativeCalendarDefaults:NativeCalendarConfig={id:"lifemap",name:"Lifemap",color:"#27845e",rules:[]};
 export function nativeGroupColor(title:string,rules:CalendarRule[]) {
@@ -30,6 +31,10 @@ export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[])
     });
     if(matches.some((r)=>r.hidden))return [];
     const ordered=[...matches.filter((r)=>r.kind==="group"),...matches.filter((r)=>r.kind==="group-title"),...matches.filter((r)=>r.kind==="series"),...matches.filter((r)=>r.kind==="event")];
-    return [ordered.reduce((e,r)=>({...e,...(r.title?{title:r.title}:{}),...(r.color?{color:r.color}:{}),...(r.kind.startsWith("group")?{group:r.label}:{})}),event)];
+    return [ordered.reduce((e,r)=>{
+      let details={};
+      if(r.details)try{details=readEventDetails(JSON.parse(r.details));}catch{}
+      return {...e,...details,...(r.title?{title:r.title}:{}),...(r.color?{color:r.color}:{}),...(r.kind.startsWith("group")?{group:r.label}:{})};
+    },event)];
   });
 }

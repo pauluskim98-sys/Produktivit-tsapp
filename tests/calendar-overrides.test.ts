@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseICS } from "../lib/calendar/ics.ts";
 import { applyCalendarRules, type CalendarRule } from "../lib/calendar/overrides.ts";
+import { moveImportedEvent, readEventDetails, resizeImportedEvent } from "../lib/calendar/event-edit.ts";
 
 test("calendar rules distinguish occurrences, series and title groups across syncs", () => {
   const source = [
@@ -25,4 +26,17 @@ test("calendar rules distinguish occurrences, series and title groups across syn
   assert.ok(edited.filter((event) => event.connectionId === "other").every((event) => !event.color));
   assert.equal(applyCalendarRules(events, [{ ...occurrence, hidden: 1 }]).length, 2);
   assert.equal(applyCalendarRules(parse("own"), [{ ...occurrence, kind: "series", key: series[0].seriesId!, hidden: 1 }]).length, 1);
+});
+
+test("imported schedule edits preserve the feed occurrence and its matching rules",()=>{
+  const event={id:"occurrence",connectionId:"import",title:"Training",start:"2026-11-05T09:00:00.000Z",
+    end:"2026-11-05T10:00:00.000Z",allDay:false,location:"",description:"Alt"};
+  const details=resizeImportedEvent(event,"end",-30);
+  const rule:CalendarRule={connectionId:"import",kind:"event",key:event.id,label:event.title,title:"",color:"",hidden:0,
+    details:JSON.stringify({...details,description:"",location:"Halle"})};
+  assert.deepEqual(applyCalendarRules([event],[rule])[0],{...event,...details,description:"",location:"Halle"});
+  assert.equal(event.end,"2026-11-05T10:00:00.000Z");
+  assert.throws(()=>readEventDetails({...details,end:details.start}));
+  assert.deepEqual(moveImportedEvent({start:"2026-11-05",end:"2026-11-07",allDay:true},"2026-11-10"),
+    {start:"2026-11-10",end:"2026-11-12",allDay:true});
 });

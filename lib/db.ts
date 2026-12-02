@@ -76,13 +76,15 @@ CREATE TABLE IF NOT EXISTS PlannerProposal (id TEXT PRIMARY KEY, items TEXT NOT 
 CREATE TABLE IF NOT EXISTS DayNote (date TEXT PRIMARY KEY, userId TEXT NOT NULL REFERENCES User(id), content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS CalendarTitleAlias (userId TEXT NOT NULL, originalTitle TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(userId,originalTitle));
 CREATE TABLE IF NOT EXISTS CalendarHistory (id TEXT PRIMARY KEY, before TEXT NOT NULL, after TEXT NOT NULL, createdAt INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS CalendarRule (connectionId TEXT NOT NULL REFERENCES CalendarConnection(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(connectionId,kind,key));
+CREATE TABLE IF NOT EXISTS CalendarRule (connectionId TEXT NOT NULL REFERENCES CalendarConnection(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '', PRIMARY KEY(connectionId,kind,key));
 CREATE TABLE IF NOT EXISTS LifeState (id INTEGER PRIMARY KEY, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS CalendarSubscription (id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS todo_day ON Todo(userId, plannedDate, position);
 CREATE INDEX IF NOT EXISTS calendar_start ON CalendarEvent(start);
 `);
 // Additive migration preserves existing calendars and tasks.
+if (!(db.prepare("PRAGMA table_info(CalendarRule)").all() as {name:string}[]).some(column=>column.name==="details"))
+  db.exec("ALTER TABLE CalendarRule ADD COLUMN details TEXT NOT NULL DEFAULT ''");
 if (!(db.prepare("PRAGMA table_info(CalendarEvent)").all() as {name:string}[]).some((c)=>c.name==="seriesId")) {
   db.exec("ALTER TABLE CalendarEvent ADD COLUMN seriesId TEXT NOT NULL DEFAULT ''");
   const update=db.prepare("UPDATE CalendarEvent SET seriesId=? WHERE id=? AND connectionId=?");

@@ -44,9 +44,42 @@ internal static class Program
         startup.Controls.Add(message, 0, 1);
         startup.Controls.Add(retry, 0, 2);
         window.Controls.Add(startup);
+        using var menu = new MenuStrip();
+        using var account = new ToolStripMenuItem("Konto");
+        using var online = new ToolStripMenuItem("Mit Google online öffnen …") { Enabled = false };
+        using var local = new ToolStripMenuItem("Lokale LifeMap öffnen") { Enabled = false };
+        account.DropDownItems.AddRange(new[] { online, local });
+        menu.Items.Add(account);
+        window.MainMenuStrip = menu;
+        if (!checkOnly) window.Controls.Add(menu);
 
         WebView2? view = null;
+        Uri? onlineOrigin = null;
+        Uri destination = Home;
+        string? addressFile = null;
         using var navigationTimer = new System.Windows.Forms.Timer { Interval = 30000 };
+
+        void Navigate(Uri uri)
+        {
+            destination = uri;
+            navigationTimer.Stop();
+            navigationTimer.Start();
+            view?.CoreWebView2?.Navigate(uri.AbsoluteUri);
+        }
+
+        online.Click += (_, _) =>
+        {
+            string previous = "";
+            try { if (addressFile != null && File.Exists(addressFile)) previous = File.ReadAllText(addressFile); }
+            catch (IOException) { }
+            var origin = AskForOrigin(window, previous);
+            if (origin == null) return;
+            onlineOrigin = origin;
+            try { if (addressFile != null) File.WriteAllText(addressFile, origin.GetLeftPart(UriPartial.Authority)); }
+            catch (IOException) { }
+            Navigate(new Uri(origin, "/lifemap"));
+        };
+        local.Click += (_, _) => Navigate(Home);
 
         void ShowFailure(string reason)
         {
@@ -78,6 +111,7 @@ internal static class Program
                 window.Controls.Add(browser);
                 startup.BringToFront();
                 var profile = Path.Combine(project, "data", "desktop", "webview");
+                addressFile = Path.Combine(project, "data", "desktop", "online-origin.txt");
                 var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = false };
                 var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile, options: options)
                     .WaitAsync(TimeSpan.FromSeconds(30));
@@ -89,7 +123,23 @@ internal static class Program
                 core.Settings.AreDevToolsEnabled = false;
                 core.NavigationStarting += (_, e) =>
                 {
-                    if (IsLocal(e.Uri)) return;
+                    if (IsLocal(e.Uri))
+                    {
+                        e.Cancel = destination != Home;
+                        return;
+                    }
+                    if (destination != Home && onlineOrigin != null && SameOrigin(e.Uri, onlineOrigin))
+                    {
+                        var uri = new Uri(e.Uri);
+                        if (uri.AbsolutePath == "/login" && !uri.Query.Contains("desktop=", StringComparison.Ordinal))
+                        {
+                            e.Cancel = true;
+                            var login = new UriBuilder(uri);
+                            login.Query = string.IsNullOrEmpty(uri.Query) ? "desktop=1" : uri.Query.TrimStart('?') + "&desktop=1";
+                            window.BeginInvoke(() => core.Navigate(login.Uri.AbsoluteUri));
+                        }
+                        return;
+                    }
                     e.Cancel = true;
                     if (e.IsUserInitiated) OpenLink(e.Uri);
                 };
@@ -123,8 +173,9 @@ internal static class Program
                         ShowFailure("Der Kalender konnte nicht geladen werden.");
                     }
                 };
+                online.Enabled = local.Enabled = true;
                 navigationTimer.Start();
-                core.Navigate(Home.AbsoluteUri);
+                core.Navigate(destination.AbsoluteUri);
             }
             catch (Exception e)
             {
@@ -175,8 +226,45 @@ internal static class Program
     }
 
     private static bool IsLocal(string address) =>
+        SameOrigin(address, Home);
+
+    private static bool SameOrigin(string address, Uri origin) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
-        uri.Scheme == Home.Scheme && uri.Host == Home.Host && uri.Port == Home.Port;
+        uri.Scheme == origin.Scheme && uri.Host == origin.Host && uri.Port == origin.Port;
+
+    private static Uri? AskForOrigin(IWin32Window owner, string previous)
+    {
+        using var dialog = new Form
+        {
+            Text = "LifeMap online öffnen", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false,
+        };
+        using var layout = new FlowLayoutPanel
+        {
+            AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12),
+        };
+        using var label = new Label { Text = "HTTPS-Adresse deiner Online-LifeMap", AutoSize = true };
+        using var address = new TextBox { Text = previous, Width = 340 };
+        using var open = new Button { Text = "Öffnen", AutoSize = true };
+        Uri? origin = null;
+        open.Click += (_, _) =>
+        {
+            if (!Uri.TryCreate(address.Text.Trim(), UriKind.Absolute, out var parsed) || parsed.Scheme != "https" ||
+                !string.IsNullOrEmpty(parsed.UserInfo) || !string.IsNullOrEmpty(parsed.Query) ||
+                !string.IsNullOrEmpty(parsed.Fragment) || parsed.AbsolutePath != "/")
+            {
+                MessageBox.Show(dialog, "Gib die HTTPS-Adresse ohne Pfad ein.", "LifeMap");
+                return;
+            }
+            origin = parsed;
+            dialog.DialogResult = DialogResult.OK;
+        };
+        layout.Controls.AddRange(new Control[] { label, address, open });
+        dialog.Controls.Add(layout);
+        dialog.AcceptButton = open;
+        return dialog.ShowDialog(owner) == DialogResult.OK ? origin : null;
+    }
 
     private static void OpenLink(string address)
     {

@@ -2343,6 +2343,12 @@ code {
   z-index: 3;
   box-shadow: 0 2px 12px #0002;
 }
+.imported-timed-event .imported-event-title {
+  position:absolute;inset:2px 3px;display:block;width:calc(100% - 6px);padding:0;
+  border:0;background:transparent;color:inherit;text-align:left;overflow:hidden;cursor:grab;
+}
+.imported-timed-event .imported-event-title:active {cursor:grabbing;}
+.imported-timed-event.is-selected {outline:1px solid var(--green);}
 .timed-main {
   position: absolute;
   inset: 0;

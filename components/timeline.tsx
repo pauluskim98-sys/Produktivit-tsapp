@@ -21,6 +21,7 @@ import { eventFlag, taskFlag, taskPriority } from "@/lib/task-colors";
 import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
 import { dateKey, addDays } from "@/lib/dates";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
+import { resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import {
   creationRange as rawCreationRange,
   MINUTE_HEIGHT,
@@ -98,6 +99,7 @@ interface Props {
   onJournalDay?: (day:string)=>void;
   targetSlot: { day: string; time: string } | null;
   onEvent: (event: CalendarEvent) => void;
+  onEventSchedule: (event:CalendarEvent,schedule:EventSchedule)=>Promise<void>;
   calendarFilters?: React.ReactNode;
   zoneMode?: boolean;
   zones?: CalendarZone[];
@@ -129,6 +131,89 @@ export function dragStartMinute(
         ? Number(active.data.current.travelBefore || 0)
         : 0),
   );
+}
+function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected,onOpen,onSchedule}:{
+  event:CalendarEvent;day:string;start:number;end:number;lane:number;lanes:number;scale:number;color:string;
+  selected:boolean;onOpen:Props["onEvent"];onSchedule:Props["onEventSchedule"];
+}){
+  const first=new Date(event.start),last=new Date(event.end);
+  const origin=first.getHours()*60+first.getMinutes();
+  const ending=last.getHours()*60+last.getMinutes();
+  const ownsStart=dateKey(first)===day && start===origin;
+  const ownsEnd=(dateKey(last)===day && end===ending) ||
+    (end===1440 && ending===0 && dateKey(addDays(last,-1))===day);
+  const {setNodeRef,listeners,attributes,transform}=useDraggable({
+    id:`calendar-event:${event.id}:${day}`,data:{calendarEventId:event.id,timed:true},disabled:!ownsStart,
+  });
+  const resizeGesture=useRef<AbortController|null>(null);
+  useEffect(()=>()=>resizeGesture.current?.abort(),[]);
+  const [preview,setPreview]=useState<EventSchedule|null>(null);
+  const [saving,setSaving]=useState(false);
+  const startShift=preview ? (Date.parse(preview.start)-first.valueOf())/60000 : 0;
+  const endShift=preview ? (Date.parse(preview.end)-last.valueOf())/60000 : 0;
+  const shownStart=Math.max(360,Math.min(1440,start+startShift));
+  const shownEnd=Math.min(1440,end+endShift);
+  async function commit(change:EventSchedule){
+    setSaving(true);
+    try {await onSchedule(event,change);}
+    finally {setSaving(false);setPreview(null);}
+  }
+  function handle(edge:"start"|"end"){
+    return <button type="button" className={`resize-handle resize-${edge}`} disabled={saving}
+      aria-label={`${edge==="start"?"Beginn":"Ende"} von ${event.title} ändern`}
+      title="Ziehen oder Pfeiltasten: 15-Minuten-Schritte"
+      onPointerDown={pointer=>{
+        if(pointer.button!==0)return;
+        pointer.stopPropagation();pointer.preventDefault();
+        const scroller=pointer.currentTarget.closest<HTMLElement>(".timeline-scroll");
+        const pointerId=pointer.pointerId;
+        const initialY=pointer.clientY;
+        const initialScroll=scroller?.scrollTop ?? 0;
+        resizeGesture.current?.abort();
+        const gesture=new AbortController();
+        resizeGesture.current=gesture;
+        const options={signal:gesture.signal};
+        const amount=(event:PointerEvent)=>(event.clientY-initialY+(scroller?.scrollTop ?? 0)-initialScroll)/scale;
+        window.addEventListener("pointermove",move=>{
+          if(move.pointerId===pointerId)setPreview(resizeImportedEvent(event,edge,amount(move)));
+        },options);
+        window.addEventListener("pointerup",release=>{
+          if(release.pointerId!==pointerId)return;
+          gesture.abort();
+          const delta=amount(release);
+          if(Math.abs(delta)<7.5){setPreview(null);return;}
+          const suppressClick=(click:MouseEvent)=>{click.preventDefault();click.stopPropagation();};
+          window.addEventListener("click",suppressClick,{capture:true,once:true});
+          window.setTimeout(()=>window.removeEventListener("click",suppressClick,true),0);
+          void commit(resizeImportedEvent(event,edge,delta));
+        },options);
+        window.addEventListener("pointercancel",cancel=>{
+          if(cancel.pointerId!==pointerId)return;
+          gesture.abort();
+          setPreview(null);
+        },options);
+        pointer.currentTarget.setPointerCapture(pointerId);
+      }}
+      onClick={click=>click.stopPropagation()}
+      onKeyDown={key=>{
+        if(key.key!=="ArrowUp" && key.key!=="ArrowDown")return;
+        key.preventDefault();key.stopPropagation();
+        void commit(resizeImportedEvent(event,edge,key.key==="ArrowUp"?-15:15));
+      }}><span/></button>;
+  }
+  return <article ref={setNodeRef} className={`timed-event imported-timed-event ${selected?"is-selected":""}`}
+    data-task-id={event.id} data-calendar-event={event.id} data-task-flag={eventFlag(event)}
+    style={{top:gridMinute(shownStart)*scale,height:Math.max(14,(shownEnd-shownStart)*scale),
+      left:`calc(${lane/lanes*100}% + 2px)`,width:`calc(${100/lanes}% - 5px)`,
+      transform:transform?`translate(${transform.x}px,${transform.y}px)`:undefined,
+      zIndex:transform?18:undefined,borderLeftColor:color,backgroundColor:`color-mix(in srgb,${color} 16%,var(--surface))`}}>
+    <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
+      title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
+      <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
+    </button>
+    {ownsStart && handle("start")}
+    {ownsEnd && handle("end")}
+  </article>;
 }
 function TimedTask({
   todo,
@@ -462,6 +547,7 @@ function TimeColumn({
   onResize,
   onExtend,
   onEvent,
+  onEventSchedule,
   onSelectSlot,
   targetSlot,
   scale = MINUTE_HEIGHT,
@@ -642,28 +728,11 @@ function TimeColumn({
             }
           />
         ) : (
-          <button
-            key={item.id}
-            data-calendar-event={item.event!.id}
-            data-task-flag={eventFlag(item.event!)}
-            data-task-id={item.event!.id}
-            className="timed-event"
-            style={{
-              top: gridMinute(item.start) * scale,
-              height: Math.max(18, (item.end - item.start) * scale),
-              left: `calc(${(item.lane / item.lanes) * 100}% + 2px)`,
-              width: `calc(${100 / item.lanes}% - 5px)`,
-              borderLeftColor: eventPresentation(
-                item.event!,
-                colors[item.event!.connectionId],
-              ).color,
-              backgroundColor: `color-mix(in srgb, ${eventPresentation(item.event!, colors[item.event!.connectionId]).color} 16%, var(--surface))`,
-            }}
-            onClick={() => onEvent(item.event!)}
-            title={`${item.event!.title}\n${new Date(item.event!.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–${new Date(item.event!.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}\n${item.event!.location}`}
-          >
-            <FitTitle>{eventBlockTitle(item.event!.title)}</FitTitle>
-          </button>
+          <ImportedTimedEvent key={item.id} event={item.event!} day={day} start={item.start}
+            end={item.end} lane={item.lane} lanes={item.lanes} scale={scale}
+            color={eventPresentation(item.event!,colors[item.event!.connectionId]).color}
+            selected={selected===item.event!.id || !!selectedIds?.includes(item.event!.id)}
+            onOpen={onEvent} onSchedule={onEventSchedule}/>
         ),
       )}
     </div>

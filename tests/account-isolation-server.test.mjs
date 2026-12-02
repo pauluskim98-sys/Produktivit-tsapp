@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { issueSession, randomToken, sessionCookie } from "../lib/private-account.ts";
+import { completeDesktopSignIn, desktopSignInCookie } from "../lib/desktop-sign-in.ts";
 
 test("two authenticated accounts cannot read each other's tasks, notes or uploads", {timeout:30000}, async () => {
   const socket = createServer();
@@ -67,5 +68,40 @@ test("two authenticated accounts cannot read each other's tasks, notes or upload
     await alice("/api/calendar-subscription",{action:"disable"});
     assert.equal((await feed(aliceLink)).status,404);
     assert.equal((await feed(bobLink)).status,200);
+    const desktop=body=>fetch(`${url}/api/auth/desktop`,{method:"POST",
+      headers:{Origin:origin,"Content-Type":"application/json",...(body.cookie?{Cookie:body.cookie}:{})},
+      body:JSON.stringify({action:body.action})});
+    const start=await desktop({action:"start"});
+    assert.equal(start.status,200);
+    const verifier=start.headers.getSetCookie().find(value=>value.startsWith(desktopSignInCookie)).split(";")[0];
+    const ticket=new URL((await start.json()).url,origin).searchParams.get("desktop");
+    const authorize=await fetch(`${url}/api/auth/google?desktop=${ticket}`,{redirect:"manual"});
+    assert.equal(new URL(authorize.headers.get("location")).hostname,"accounts.google.com");
+    assert.equal((await (await desktop({action:"check",cookie:verifier})).json()).status,"pending");
+    process.env.DATABASE_PATH=join(root,"isolated.sqlite");
+    assert.equal(completeDesktopSignIn(ticket,"test-alice"),true);
+    assert.equal((await (await desktop({action:"check",cookie:`${desktopSignInCookie}=${ticket}`})).json()).status,"expired");
+    const check=await desktop({action:"check",cookie:verifier});
+    assert.equal((await check.json()).status,"ready");
+    const session=check.headers.getSetCookie().find(value=>value.startsWith(sessionCookie)).split(";")[0];
+    assert.equal((await (await fetch(`${url}/api/state`,{headers:{Cookie:session}})).json()).todos[0].title,"Alice aktualisiert");
+    assert.equal((await (await desktop({action:"check",cookie:verifier})).json()).status,"expired");
+
+    const eventDate=new Date(Date.now()+4*86400000).toISOString().slice(0,10).replaceAll("-","");
+    const content=["BEGIN:VCALENDAR","VERSION:2.0","BEGIN:VEVENT","UID:edit-test",
+      `DTSTART:${eventDate}T090000Z`,`DTEND:${eventDate}T100000Z`,"SUMMARY:Import prüfen","END:VEVENT","END:VCALENDAR"].join("\r\n");
+    assert.equal((await alice("/api/calendar",{action:"connect",name:"Externe Termine",content})).status,200);
+    const original=(await (await alice("/api/state")).json()).events[0];
+    const shorter=new Date(Date.parse(original.end)-1800000).toISOString();
+    const edit=await alice("/api/calendar-edit",{action:"event",id:original.connectionId,eventId:original.id,
+      details:{start:original.start,end:shorter,allDay:false,location:"Testort"}});
+    assert.equal(edit.status,200);
+    const {historyChange}=await edit.json();
+    assert.equal((await alice("/api/calendar",{action:"sync",id:original.connectionId})).status,200);
+    const updated=(await (await alice("/api/state")).json()).events[0];
+    assert.equal(updated.end,shorter);
+    assert.equal(updated.location,"Testort");
+    assert.equal((await alice("/api/calendar-edit",{action:"history-change",change:historyChange,redo:false})).status,200);
+    assert.equal((await (await alice("/api/state")).json()).events[0].end,original.end);
   } finally { child.kill(); }
 });

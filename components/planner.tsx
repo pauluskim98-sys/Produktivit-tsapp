@@ -21,6 +21,7 @@ import type { CalendarZone } from "@/lib/calendar-zones";
 import { parseQuadrant } from "@/lib/eisenhower";
 import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
 import { hasMatchingCalendarTitle, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
+import { moveImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
 import { dayHeaderNoteKey, notebookColumnParent, notebookFolder, notebookPeriodKey, notebookPeriodLabels, notebookPeriodOf, notebookPeriods, replaceNotebookPeriod, stepNotebookPeriod, type NotebookPeriod } from "@/lib/notebook";
@@ -420,6 +421,8 @@ export default function Planner() {
   const [state, setState] = useState<AppState>(EMPTY),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const liveState=useRef(state);
+  liveState.current=state;
   const [anchor, setAnchor] = useState(() => dateKey(new Date())),
     [mobileDay, setMobileDay] = useState(() => dateKey(new Date()));
   const [dayPanel, setDayPanel] = useState<string | null>(null),
@@ -1064,12 +1067,14 @@ export default function Planner() {
       if (document.visibilityState !== "visible") return;
       try {
         const version = taskWriteVersion.current;
+        const snapshot=liveState.current;
         const data = await api("/api/state");
         if (active)
           setState((prev) => ({
             ...prev,
-            events: data.events,
+            events: prev.events===snapshot.events?data.events:prev.events,
             connections: data.connections,
+            dayNotes:prev.dayNotes===snapshot.dayNotes?data.dayNotes:prev.dayNotes,
             ...(!busy &&
             !selected &&
             !newOpen &&
@@ -1665,6 +1670,13 @@ export default function Planner() {
       handleError(e);
     }
   };
+  const rescheduleImported=async(event:CalendarEvent,details:EventSchedule)=>{
+    try {
+      await api("/api/calendar-edit",{action:"event",id:event.connectionId,eventId:event.id,details});
+      setState(current=>({...current,events:current.events.map(item=>item.id===event.id?{...item,...details}:item)}));
+      setToast({text:"Importierter Termin geändert"});
+    }catch(error){handleError(error);}
+  };
   const navigateTask = (id: string, key: string, detail = false) => {
     const next = nextTask(
       state.todos.filter((t) => weekKeys.includes(t.plannedDate || "")),
@@ -1811,6 +1823,15 @@ export default function Planner() {
   }: DragEndEvent) => {
     setDragged(null);
     if (!over || active.id === over.id) return;
+    if(active.data.current?.calendarEventId){
+      const event=state.events.find(item=>item.id===active.data.current?.calendarEventId);
+      const target=over.data.current;
+      if(!event || !target?.day || (target.kind!=="timegrid" && target.kind!=="periodday"))return;
+      const grid=target.kind==="timegrid"?document.querySelector<HTMLElement>(`[data-day-grid="${target.day}"]`):null;
+      const time=grid?scheduleAt(dragStartMinute(active,activatorEvent,delta,grid.getBoundingClientRect().top,Number(grid.dataset.minuteHeight)||0.55)).time:undefined;
+      await rescheduleImported(event,moveImportedEvent(event,target.day,time));
+      return;
+    }
     if(active.data.current?.kind==="calendar-zone"){
       const {zone,day,night}=active.data.current as {zone:CalendarZone;day:string;night:boolean};
       const target=over.data.current?.day as string|undefined;
@@ -2321,7 +2342,7 @@ export default function Planner() {
         const target=event.target as Element;
         if(journalDate && target.closest(".calendar-workspace") &&
           (target.closest(".time-slot") || !target.closest("button,a,input,textarea,select,label,summary,[contenteditable],[role=separator],[data-task-id],[data-calendar-event],.zone-block,.calendar-bottom-notes")))setJournalDate(null);
-        if(target.closest(".notepad-size-options,.notepad-size-grip"))return;
+        if(target.closest(".notepad-size-options,.notepad-size-grip,.resize-handle"))return;
         const calendarCreation=target.closest("[data-day-grid],.calendar-overview-large")&&!target.closest("[data-task-id],input,textarea");
         notesClickCandidate.current=!!calendarCreation&&notesPosition==="open";
         const notePanel=target.closest(".calendar-bottom-notes");
@@ -2441,6 +2462,10 @@ export default function Planner() {
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         sensors={sensors}
         collisionDetection={(args) => {
+          if(args.active.data.current?.calendarEventId){
+            const scoped={...args,droppableContainers:args.droppableContainers.filter(item=>["timegrid","periodday"].includes(item.data.current?.kind))};
+            return args.pointerCoordinates?pointerWithin(scoped):closestCorners(scoped);
+          }
           if(args.active.data.current?.kind==="calendar-zone"){
             const scoped={...args,droppableContainers:args.droppableContainers.filter((item)=>item.data.current?.kind==="timegrid")};
             return args.pointerCoordinates?pointerWithin(scoped):closestCorners(scoped);
@@ -2790,6 +2815,7 @@ export default function Planner() {
                   setNewOpen(true);
                 }}
                 onEvent={setCalendarEventEdit}
+                onEventSchedule={rescheduleImported}
                 moods={moodView?notebookMoods:undefined}
                 renderUnscheduled={(key) => (
                   <>

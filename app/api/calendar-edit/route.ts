@@ -4,20 +4,26 @@ import { sameOrigin, errorResponse } from "@/lib/validation";
 import { eventTitleKey } from "@/lib/calendar/overrides";
 import { historyValues, mutationResponse } from "@/lib/mutation-history";
 import { changeNativeCalendar, nativeCalendarData } from "@/lib/native-calendar";
+import { readEventDetails } from "@/lib/calendar/event-edit";
 
 export const dynamic="force-dynamic";
 const kinds=["event","series","title","group","group-title"];
 function text(value:unknown,max:number) {return typeof value==="string"?value.trim().slice(0,max):"";}
 function color(value:unknown) {return typeof value==="string" && /^#[\da-f]{6}$/i.test(value)?value:"";}
 function rule(id:string,kind:string,key:string) {
-  return db.prepare("SELECT label,title,color,hidden FROM CalendarRule WHERE connectionId=? AND kind=? AND key=?").get(id,kind,key) ?? null;
+  const row=db.prepare("SELECT label,title,color,hidden,details FROM CalendarRule WHERE connectionId=? AND kind=? AND key=?")
+    .get(id,kind,key) as {label:string;title:string;color:string;hidden:number;details:string} | undefined;
+  if(!row)return null;
+  const {details,...base}=row;
+  return {...base,...(details?{details:String(details)}:{})};
 }
 function setRule(id:string,kind:string,key:string,value:unknown) {
   if(value===null){db.prepare("DELETE FROM CalendarRule WHERE connectionId=? AND kind=? AND key=?").run(id,kind,key);return;}
-  const row=value as {label:string;title:string;color:string;hidden:number};
+  const row=value as {label:string;title:string;color:string;hidden:number;details?:string};
   if(!row || typeof row.label!=="string" || typeof row.title!=="string" ||
     (row.color!=="" && !color(row.color)) || ![0,1].includes(row.hidden))throw new Error("Ungültige Kalenderregel.");
-  db.prepare("INSERT INTO CalendarRule(connectionId,kind,key,label,title,color,hidden) VALUES(?,?,?,?,?,?,?) ON CONFLICT(connectionId,kind,key) DO UPDATE SET label=excluded.label,title=excluded.title,color=excluded.color,hidden=excluded.hidden").run(id,kind,key,row.label,row.title,row.color,row.hidden);
+  const details=row.details?JSON.stringify(readEventDetails(JSON.parse(row.details))):"";
+  db.prepare("INSERT INTO CalendarRule(connectionId,kind,key,label,title,color,hidden,details) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(connectionId,kind,key) DO UPDATE SET label=excluded.label,title=excluded.title,color=excluded.color,hidden=excluded.hidden,details=excluded.details").run(id,kind,key,row.label,row.title,row.color,row.hidden,details);
 }
 export const GET=accountRoute(async(request)=>{
   const id=new URL(request.url).searchParams.get("id")||"";
@@ -103,7 +109,10 @@ export const POST=accountRoute(async(request)=>{
       }else throw new Error("Unbekannte Kalenderänderung.");
       const before=rule(id,kind,key);
       if(!before && Number(db.prepare("SELECT COUNT(*) AS n FROM CalendarRule WHERE connectionId=?").get(id)?.n)>=2000)throw new Error("Dieser Kalender hat bereits zu viele lokale Regeln.");
-      setRule(id,kind,key,{label,title:hidden?(before?.title ?? ""):title,color:hidden?(before?.color ?? ""):shade,hidden});
+      const patch=kind==="event" && !hidden ? readEventDetails(body.details) : {};
+      const details=Object.keys(patch).length ? JSON.stringify({...JSON.parse(before?.details || "{}"),...patch}) : before?.details;
+      const scheduleOnly=body.action==="event" && body.details!==undefined && body.title===undefined;
+      setRule(id,kind,key,{label,title:hidden||scheduleOnly?(before?.title ?? ""):title,color:hidden||scheduleOnly?(before?.color ?? ""):shade,hidden,details});
       return mutationResponse({ok:true,...(hidden && !before?.hidden?{deletedRule:{id,kind,key}}:{})},
         {id,kind,keys:[key],before:[before],after:[rule(id,kind,key)]});
     });
