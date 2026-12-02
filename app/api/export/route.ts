@@ -1,4 +1,5 @@
 import { accountRoute } from "@/lib/account-route";
+import { exportLifeMapCalendar } from "@/lib/calendar/export";
 import {
   db,
   getTodos,
@@ -9,8 +10,17 @@ import {
 } from "@/lib/db";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-async function handleGET() {
+async function handleGET(request: Request) {
   const todos = getTodos();
+  if (new URL(request.url).searchParams.get("format") === "ics") {
+    return new Response(exportLifeMapCalendar(todos), {
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="lifemap-kalender.ics"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const data = {
     version: 1,
     exportedAt: new Date().toISOString(),

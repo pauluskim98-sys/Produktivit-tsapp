@@ -2,6 +2,18 @@ import type { Todo } from "./types";
 import { dateKey, parseDate, addDays, monday, isDateKey } from "./dates.ts";
 import { toMinutes, toTime } from "./schedule.ts";
 export type BrowsePeriod = "week" | "month" | "year";
+export type CalendarPointer = { x: number; y: number };
+
+export function placeCalendarEditor(pointer: CalendarPointer, panel: {width:number;height:number}, viewport: {width:number;height:number}) {
+  const gap = 12;
+  const side = pointer.x + gap + panel.width <= viewport.width - gap
+    ? pointer.x + gap
+    : pointer.x - gap - panel.width;
+  return {
+    x: Math.max(gap, Math.min(side, viewport.width - panel.width - gap)),
+    y: Math.max(gap, Math.min(pointer.y - gap, viewport.height - panel.height - gap)),
+  };
+}
 
 export function stepCalendarPeriod(anchor: string, period: BrowsePeriod, direction: number): string {
   const date = parseDate(anchor);

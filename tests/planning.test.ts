@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { repeatDates } from "../lib/repeat.ts";
+test("repeat intervals select matching weekdays only in alternating calendar weeks",()=>{
+  assert.deepEqual(repeatDates("2026-12-01",[1,3],4,2),[
+    "2026-12-03","2026-12-15","2026-12-17","2026-12-29",
+  ]);
+  assert.throws(()=>repeatDates("2026-12-01",[1],4,0));
+});
 import { gridMinute, clockMinute, splitAtSix } from "../lib/schedule.ts";
 import { validatePlanItems } from "../lib/ai-plan.ts";
 test("06–24 first, early hours last, mappings and split preserve calendar date", () => {

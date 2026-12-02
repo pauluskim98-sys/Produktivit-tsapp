@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseAppointmentInput, parseRecurringAppointmentInput } from "../lib/appointment-input.ts";
+test("every-other-week wording is removed from the title and supplies an interval",()=>{
+  const parsed=parseRecurringAppointmentInput("Training dienstags jede zweite Woche um 11","2026-12-02");
+  assert.equal(parsed.title,"Training");
+  assert.equal(parsed.repeatInterval,2);
+  assert.deepEqual(parsed.repeatDays,[1]);
+  assert.equal(parsed.plannedDate,"2026-12-08");
+  assert.equal(parseRecurringAppointmentInput("Lernen alle 3 Wochen","2026-12-02").repeatInterval,3);
+});
 import { normalizeClockNotation } from "../lib/clock-notation.ts";
 const base = "2026-10-12";
 test("short hours after um are recognized without interpreting bare numbers",()=>{

@@ -4,7 +4,10 @@ import {
   periodRange,
   nextTask,
   shiftTasks,
+  placeCalendarEditor,
 } from "../lib/calendar-interactions.ts";
+import { exportLifeMapCalendar } from "../lib/calendar/export.ts";
+import { parseICS } from "../lib/calendar/ics.ts";
 import type { Todo } from "../lib/types.ts";
 const task = (id: string, day: string, time: string) =>
   ({
@@ -24,6 +27,32 @@ const task = (id: string, day: string, time: string) =>
     color: "blue",
     notes: "keep",
   }) as Todo;
+test("calendar editor stays next to the click and fits the viewport",()=>{
+  const viewport={width:1400,height:900};
+  const panel={width:410,height:600};
+  assert.deepEqual(placeCalendarEditor({x:300,y:150},panel,viewport),{x:312,y:138});
+  assert.deepEqual(placeCalendarEditor({x:1290,y:840},panel,viewport),{x:868,y:288});
+});
+test("LifeMap calendar export round-trips timed, overnight and all-day appointments",()=>{
+  const now=new Date("2026-12-02T10:00:00Z");
+  const text=exportLifeMapCalendar([
+    {...task("one","2026-12-03","23:30"),title:"Prüfung; Saal 2",location:"Köln, Zentrum",description:"Zeile 1\nZeile 2"},
+    task("two","2026-12-04",""),
+    {...task("parked","2026-12-04","12:00"),tags:["stored"]},
+    {...task("unplanned","2026-12-04",""),plannedDate:null},
+  ],now);
+  assert.match(text,/DTSTART:20261203T233000/);
+  assert.match(text,/DTEND:20261204T003000/);
+  const imported=parseICS(text,"test",now);
+  assert.equal(imported.length,2);
+  const timed=imported.find(event=>!event.allDay);
+  assert.equal(timed?.title,"Prüfung; Saal 2");
+  assert.equal(timed?.description,"Zeile 1\nZeile 2");
+  assert.equal(timed?.location,"Köln, Zentrum");
+  const allDay=imported.find(event=>event.allDay);
+  assert.equal(allDay?.start,"2026-12-04");
+  assert.equal(allDay?.end,"2026-12-05");
+});
 test("period keys distinguish notes and respect calendar boundaries", () => {
   assert.equal(periodRange("month:2028-02-15")?.days.length, 29);
   assert.equal(periodRange("week:2026-10-11")?.start, "2026-10-05");

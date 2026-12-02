@@ -6,7 +6,7 @@ import type { CalendarEvent, Todo } from "@/lib/types";
 import { eventsForDay } from "@/lib/day-assessment";
 import { eventBlockTitle, eventPresentation } from "@/lib/subjects";
 import { dateKey, parseDate } from "@/lib/dates";
-import { periodRange } from "@/lib/calendar-interactions";
+import { periodRange, type CalendarPointer } from "@/lib/calendar-interactions";
 import PeriodTask from "./period-task";
 import { eventFlag, taskFlag, taskPriority, TASK_COLOR_HEX } from "@/lib/task-colors";
 import { calendarTitle } from "@/lib/calendar-title";
@@ -29,7 +29,7 @@ type Props = {
   onToggle?: (todo: Todo) => void;
   onImportance?: (todo:Todo,important:boolean)=>void;
   onExtend?: (todo: Todo, days: string[]) => Promise<void>;
-  onCreate?: (day: string) => void;
+  onCreate?: (day: string, pointer?: CalendarPointer) => void;
 };
 export function CalendarOverview(props: Props) {
   const range = periodRange(props.period);
@@ -268,7 +268,7 @@ function DateCell({
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            props.onCreate?.(day);
+            props.onCreate?.(day,event.detail?{x:event.clientX,y:event.clientY}:undefined);
           }}
         >
           +

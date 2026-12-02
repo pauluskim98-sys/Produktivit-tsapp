@@ -121,7 +121,7 @@ async function handlePost(request: Request) {
         throw new Error("Aufgabe nicht gefunden.");
       if (!todo?.plannedDate)
         throw new Error("Zuerst einen Tag für die Aufgabe wählen.");
-      const dates = repeatDates(todo.plannedDate, body.weekdays, body.weeks);
+      const dates = repeatDates(todo.plannedDate, body.weekdays, body.weeks, body.interval);
       let created = 0;
       transaction(() => {
         todo.seriesId = todo.seriesId || todo.id;

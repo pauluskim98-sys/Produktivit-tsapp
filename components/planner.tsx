@@ -16,7 +16,7 @@ import ReminderSetup from "./reminder-setup";
 import LifeInbox from "./life-inbox";
 import CalendarTabs from "./calendar-tabs";
 import ZoneEditor from "./zone-editor";
-import { RepeatPicker, RepeatDays, RepeatWeeks } from "./repeat-picker";
+import { RepeatPicker, RepeatDays, RepeatInterval, RepeatWeeks } from "./repeat-picker";
 import type { CalendarZone } from "@/lib/calendar-zones";
 import { parseQuadrant } from "@/lib/eisenhower";
 import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
@@ -85,10 +85,12 @@ import {
   moveTaskGroup,
   periodRange,
   stepCalendarPeriod,
+  placeCalendarEditor,
+  type CalendarPointer,
 } from "@/lib/calendar-interactions";
 import { eventPresentation } from "@/lib/subjects";
 import AiPlanner, { AiConnection } from "./ai-planner";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   MeasuringStrategy,
@@ -843,8 +845,10 @@ export default function Planner() {
     days?: string[];
     drawn?: boolean;
     preview?:PendingCreation;
+    pointer?:CalendarPointer;
     category?: { id: string; color: TaskColor; suggestions: string[] };
   } | null>(null);
+  const [detailPointer, setDetailPointer] = useState<{id:string;point:CalendarPointer} | null>(null);
   const [dragged, setDragged] = useState<Todo | null>(null),
     [toast, setToast] = useState<{
       text: string;
@@ -1667,7 +1671,8 @@ export default function Planner() {
       if (detail) setSelected(next);
     }
   };
-  const openCalendarTask = (id: string) => {
+  const openCalendarTask = (id: string, point?:CalendarPointer) => {
+    setDetailPointer(point?{id,point}:null);
     setSelected(id);
     setPicked(id);
     setSelectedIds([id]);
@@ -2349,7 +2354,8 @@ export default function Planner() {
           setCalendarEventEdit(imported);
           return;
         }
-        const open = () => { if(id)openCalendarTask(id); };
+        const pointer=event.detail?{x:event.clientX,y:event.clientY}:undefined;
+        const open = () => { if(id)openCalendarTask(id,pointer); };
         if (event.detail === 0) open();
         else calendarClick.current = setTimeout(open, 300);
       }}
@@ -2624,7 +2630,7 @@ export default function Planner() {
                 onOpen={(result:CalendarSearchResult)=>{
                   setQuery("");
                   if(result.day){
-                    setAnchor(result.day);setMobileDay(result.day);setDatePreview(null);setOverview("day");
+                    setAnchor(result.day);setMobileDay(result.day);setDatePreview(null);setOverview(null);
                     const source=result.event?.connectionId ?? "lifemap";
                     if(hiddenCalendars.includes(source))toggleCalendar(source);
                     window.setTimeout(()=>{
@@ -2674,10 +2680,10 @@ export default function Planner() {
                 onToggle={toggle}
                 large
                 onExtend={extendAcross}
-                onCreate={(day) => {
+                onCreate={(day,pointer) => {
                                 notesBeforeCreation.current=notesPosition==="open"||notesClickCandidate.current;
                   notesClickCandidate.current=false;
-                  setNewSlot({ day, time: "", drawn: false });
+                  setNewSlot({ day, time: "", drawn: false, pointer });
                   setNewOpen(true);
                 }}
                 onOpen={(id) => {
@@ -2762,7 +2768,7 @@ export default function Planner() {
                 onDayOpen={setDayPanel}
                 onJournalDay={setJournalDate}
                 pendingCreation={newOpen ? newSlot?.preview : undefined}
-                onCreate={(day, time, duration, days, drawn, preview) => {
+                onCreate={(day, time, duration, days, drawn, preview, pointer) => {
                   if (zoneMode) {
                     const start=toMinutes(time);
                     setZoneEdit({id:crypto.randomUUID(),name:"",color:"#47866d",outline:false,start,
@@ -2774,7 +2780,7 @@ export default function Planner() {
                                 setPasteTarget({ day, time });
                   notesBeforeCreation.current=notesPosition==="open"||notesClickCandidate.current;
                   notesClickCandidate.current=false;
-                  setNewSlot({ day, time, duration, days, drawn, preview });
+                  setNewSlot({ day, time, duration, days, drawn, preview, pointer });
                   setNewOpen(true);
                 }}
                 onEvent={setCalendarEventEdit}
@@ -3068,9 +3074,11 @@ export default function Planner() {
           key={current.id}
           onNavigate={(key) => navigateTask(current.id, key, true)}
           todo={current}
+          pointer={detailPointer?.id===current.id?detailPointer.point:undefined}
           onClose={() => {
             setSelected(null);
             setEditGroup([]);
+            setDetailPointer(null);
           }}
           onSave={async (draft, imported, recurrence) => {
             if (imported) {
@@ -3090,7 +3098,7 @@ export default function Planner() {
             if(recurrence && draft.plannedDate){
               const seriesId=draft.seriesId || draft.id;
               const existing=new Set(state.todos.filter((task)=>task.seriesId===seriesId).map((task)=>task.plannedDate));
-              const dates=repeatDates(draft.plannedDate,recurrence.days,recurrence.weeks).filter((day)=>!existing.has(day));
+              const dates=repeatDates(draft.plannedDate,recurrence.days,recurrence.weeks,recurrence.interval).filter((day)=>!existing.has(day));
               const source={...draft,seriesId};
               if(!dates.length){await save(source);return;}
               const todos=dates.map((day)=>({...source,id:crypto.randomUUID(),plannedDate:day,
@@ -3120,17 +3128,6 @@ export default function Planner() {
             }) : draft);
           }}
           onDelete={() => remove(current)}
-          onRepeat={async (weekdays, weeks, source) => {
-            await save(source);
-            const result = await mutate({
-              action: "repeat",
-              todo: source,
-              id: current.id,
-              weekdays,
-              weeks,
-            });
-            setToast({ text: `${result.created} Wiederholungen angelegt` });
-          }}
           aiAvailable={state.aiAvailable}
           onAiConnected={() => setState((s) => ({ ...s, aiAvailable: true }))}
           onError={handleError}
@@ -3139,6 +3136,7 @@ export default function Planner() {
       {newOpen && (
         <Detail
           isNew
+          pointer={newSlot?.pointer}
           titleSuggestions={newSlot?.category?.suggestions}
           preserveCalendarSlot={!!newSlot && !newSlot.category}
           showSchedule={!newSlot?.drawn}
@@ -3158,21 +3156,6 @@ export default function Planner() {
             setPasteTarget(null);
           }}
           onDelete={() => setNewOpen(false)}
-          onRepeat={async (weekdays, weeks, source) => {
-            await mutate({ action: "save", todo: source });
-            await mutate({
-              action: "repeat",
-              id: source.id,
-              todo: source,
-              weekdays,
-              weeks,
-            });
-            setNewOpen(false);
-            setSelected(null);
-            setPicked(null);
-            setSelectedIds([]);
-            setPasteTarget(null);
-          }}
           aiAvailable={state.aiAvailable}
           onAiConnected={() => setState((s) => ({ ...s, aiAvailable: true }))}
           onError={handleError}
@@ -3191,7 +3174,7 @@ export default function Planner() {
               return;
             }
             const dates = recurrence && draft.plannedDate
-              ? [draft.plannedDate,...repeatDates(draft.plannedDate,recurrence.days,recurrence.weeks)]
+              ? [draft.plannedDate,...repeatDates(draft.plannedDate,recurrence.days,recurrence.weeks,recurrence.interval)]
               : (newSlot?.days?.length || 0) > 1 ? newSlot!.days! : [draft.plannedDate];
             const todos = dates.map((day,index) => ({
               ...draft,
@@ -3543,6 +3526,7 @@ function DayNote({day,value,onOpenNote,onSave}:{
 }
 function Detail({
   isNew = false,
+  pointer,
   titleSuggestions,
   preserveCalendarSlot = false,
   editSchedule = false,
@@ -3555,10 +3539,10 @@ function Detail({
   onDelete,
   aiAvailable,
   onError,
-  onRepeat,
   onAiConnected,
 }: {
   isNew?: boolean;
+  pointer?: CalendarPointer;
   titleSuggestions?: string[];
   preserveCalendarSlot?: boolean;
   editSchedule?: boolean;
@@ -3567,14 +3551,28 @@ function Detail({
   onNavigate?: (key: string) => void;
   todo: Todo;
   onClose: () => void;
-  onSave: (todo: Todo, imported?: ScreenshotEvent[], recurrence?: {days:number[];weeks:number}) => Promise<void>;
+  onSave: (todo: Todo, imported?: ScreenshotEvent[], recurrence?: {days:number[];weeks:number;interval:number}) => Promise<void>;
   onDelete: () => void;
-  onRepeat: (days: number[], weeks: number, source: Todo) => Promise<void>;
   onAiConnected: () => void;
   aiAvailable: boolean;
   onError: (e: unknown) => void;
 }) {
   const panelRef = useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    const panel=panelRef.current;
+    if(!panel || !pointer)return;
+    const update=()=>{
+      const {x,y}=placeCalendarEditor(pointer,{width:panel.offsetWidth,height:panel.offsetHeight},
+        {width:window.innerWidth,height:window.innerHeight});
+      panel.style.setProperty("--detail-left",`${x}px`);
+      panel.style.setProperty("--detail-top",`${y}px`);
+    };
+    const observer=new ResizeObserver(update);
+    observer.observe(panel);
+    window.addEventListener("resize",update);
+    update();
+    return ()=>{observer.disconnect();window.removeEventListener("resize",update);};
+  },[pointer]);
   const closeTimer = useRef<number | null>(null);
   const [closing, setClosing] = useState(false);
   const [readingImage, setReadingImage] = useState(false);
@@ -3673,13 +3671,13 @@ function Detail({
     const next=applyTaskTemplate(draft,row,preserveCalendarSlot||!isNew);
     setDraft(next);setChosenTemplate(row.title);setTitleChoicesOpen(false);setTitleIndex(-1);
   };
-  const [repeatDays, setRepeatDays] = useState<number[]>([]),
+  const [repeatDays, setRepeatDays] = useState<number[]|null>(null),
     [repeatWeeks, setRepeatWeeks] = useState(8),
-    [repeating, setRepeating] = useState(false);
+    [repeatInterval, setRepeatInterval] = useState<number|null>(null);
   const [screenshot, setScreenshot] = useState<ScreenshotImport | null>(null);
   const [importedFields, setImportedFields] = useState<string[]>([]);
   const dirty =
-    Boolean(screenshot) || JSON.stringify(draft) !== JSON.stringify(todo);
+    Boolean(screenshot || repeatDays?.length || repeatInterval!==null) || JSON.stringify(draft) !== JSON.stringify(todo);
   type DraftSnapshot = {
     todo: Todo;
     screenshot: ScreenshotImport | null;
@@ -3717,13 +3715,17 @@ function Detail({
   const readTitle = (raw=draft.title) => {
     const text=titleSuggestions ? parseQuadrant(raw).title : raw;
     if(!isNew && raw===todo.title)return {
-      title:raw,description:"",plannedDate:undefined,time:undefined,duration:undefined,location:undefined,repeatDays:[] as number[],spans:[],
+      title:raw,description:"",plannedDate:undefined,time:undefined,duration:undefined,location:undefined,repeatDays:[] as number[],repeatInterval:1,spans:[],
     };
     const parsed=parseRecurringAppointmentInput(text,draft.plannedDate || dateKey(new Date()),dateKey(new Date()));
     const offset=titleSuggestions ? raw.length-raw.trimStart().length : 0;
     return {...parsed,spans:parsed.spans.map(span=>({...span,start:span.start+offset,end:span.end+offset}))};
   };
   const recognized=readTitle();
+  const recurrenceDate=recognized.plannedDate || draft.plannedDate;
+  const recurrenceDays=repeatDays ?? (recognized.repeatDays.length ? recognized.repeatDays :
+    repeatInterval!==null && recurrenceDate ? [(parseDate(recurrenceDate).getDay()+6)%7] : []);
+  const recurrenceInterval=repeatInterval ?? recognized.repeatInterval;
   const titleHighlight=useRef<HTMLDivElement>(null);
   const highlightedTitle=draft.title.slice(0,recognized.spans[0]?.start ?? draft.title.length);
   const extractTitle = (raw = draft.title) => {
@@ -3879,7 +3881,7 @@ function Detail({
       await onSave(
         parsed,
         screenshot ? screenshotOccurrences(screenshot, parsed) : undefined,
-        recognized.repeatDays.length ? {days:recognized.repeatDays,weeks:repeatWeeks} : undefined,
+        recurrenceDays.length ? {days:recurrenceDays,weeks:repeatWeeks,interval:recurrenceInterval} : undefined,
       );
       const categories=parsed.tags.filter(tag=>tag.startsWith("c:")).map(tag=>tag.slice(2));
       if(categories.length) {
@@ -4007,6 +4009,8 @@ function Detail({
         data-type-title="task"
         data-draft-editor
         className="detail-panel compact-detail"
+        data-anchored={pointer?true:undefined}
+        data-creation={isNew?true:undefined}
         role="dialog"
         aria-modal="true"
         aria-label={isNew ? "Neue Aufgabe" : "Aufgabendetails"}
@@ -4163,7 +4167,7 @@ function Detail({
               {recognized.plannedDate && <span>{parseDate(recognized.plannedDate).toLocaleDateString("de-DE")}</span>}
               {recognized.time && <span>{recognized.time} Uhr</span>}
               {recognized.duration && <span>{recognized.duration} Min.</span>}
-              {recognized.repeatDays.length>0 && <span>{recognized.repeatDays.length===7?"Täglich":recognized.repeatDays.map((day)=>DAYS[day].slice(0,2)).join(", ")} · {repeatWeeks} Wochen</span>}
+              {recognized.repeatDays.length>0 && <span>{recurrenceInterval>1?`Alle ${recurrenceInterval} Wochen · `:""}{recognized.repeatDays.length===7?"Täglich":recognized.repeatDays.map((day)=>DAYS[day].slice(0,2)).join(", ")} · {repeatWeeks} Wochen</span>}
             </div>
           )}
           {visibleChoices.length>0 && <div className="task-template-options" data-favorites={!draft.title.trim() || undefined} id="task-template-options" role="listbox" aria-label="Gespeicherte Aufgaben">
@@ -4554,7 +4558,7 @@ function Detail({
               </div>
             </details>
             {!screenshot && (
-              <RepeatPicker legend="Wöchentlich wiederholen">
+              <RepeatPicker legend="Wiederholungsrhythmus">
                   <label>
                     Uhrzeit{" "}
                     <TimeInput
@@ -4565,27 +4569,20 @@ function Detail({
                       }
                     />
                   </label>
-                  <RepeatDays selected={repeatDays} onChange={setRepeatDays}/>
+                  <RepeatDays selected={recurrenceDays} onChange={setRepeatDays}/>
+                  <RepeatInterval value={recurrenceInterval} onChange={setRepeatInterval}/>
                   <RepeatWeeks value={repeatWeeks} onChange={setRepeatWeeks}/>
                   <button
                     type="button"
                     className="secondary-button"
                     disabled={
-                      !draft.plannedDate || !repeatDays.length || repeating
+                      !(recognized.plannedDate || draft.plannedDate) || !recurrenceDays.length || !recognized.title.trim() || saving
                     }
                     onClick={async () => {
-                      setRepeating(true);
-                      try {
-                        if (!isNew && dirty && !(await persist())) return;
-                        await onRepeat(repeatDays, repeatWeeks, draft);
-                      } catch (e) {
-                        onError(e);
-                      } finally {
-                        setRepeating(false);
-                      }
+                      if (await persist()) beginClose();
                     }}
                   >
-                    {repeating ? "Wird angelegt …" : "Wiederholungen anlegen"}
+                    {saving ? "Wird angelegt …" : "Wiederholungen anlegen"}
                   </button>
               </RepeatPicker>
             )}
@@ -5115,6 +5112,9 @@ function Settings({
             </label>
           </div>
           {status && <p className="success-message">{status}</p>}
+          <a className="secondary-button" href="/api/export?format=ics" download="lifemap-kalender.ics">
+            <Download size={15} /> LifeMap-Kalender exportieren (.ics)
+          </a>
         </details>
         <details className="settings-section"><summary>Datensicherung</summary>
           <a className="secondary-button" href="/api/export" download>

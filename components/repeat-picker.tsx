@@ -20,3 +20,10 @@ export function RepeatWeeks({value,onChange,custom=false}:{value:number;onChange
     {[4,8,12,26,52].map((weeks)=><option key={weeks} value={weeks}>{weeks} Wochen</option>)}
   </select></label>;
 }
+export function RepeatInterval({value,onChange}:{value:number;onChange:(interval:number)=>void}) {
+  return <label>Abstand <select value={value} onChange={event=>onChange(Number(event.target.value))}>
+    {Array.from({length:52},(_,index)=>index+1).map(interval=><option key={interval} value={interval}>
+      {interval===1?"Jede Woche":interval===2?"Jede zweite Woche":`Alle ${interval} Wochen`}
+    </option>)}
+  </select></label>;
+}

@@ -292,6 +292,7 @@ export function parseRecurringAppointmentInput(
   relativeBase = base,
 ) {
   const days = new Set<number>();
+  let repeatInterval = 1;
   const addWeekdays = (list: string) => {
     for (const item of list.matchAll(
       new RegExp(`\\b(${weekdayPattern})(?![\\p{L}\\p{N}])`, "giu"),
@@ -316,6 +317,13 @@ export function parseRecurringAppointmentInput(
       addWeekdays(list);
       return omit(raw);
     })
+    .replace(/\b(?:alle\s+(\d{1,2}|zwei|drei|vier)\s+wochen|jede\s+zweite\s+woche|zweiwöchentlich)\b/gi, (raw, value?:string) => {
+      const number = value?.toLowerCase();
+      const interval = number==="zwei"?2:number==="drei"?3:number==="vier"?4:number?Number(number):2;
+      if(interval<1 || interval>52)return raw;
+      repeatInterval=interval;
+      return omit(raw);
+    })
     .replace(
       new RegExp(
         `\\b(?:${recurringDays.map((day) => day + "s").join("|")})(?:\\s*(?:,|/|und|&)\\s*(?:${recurringDays.map((day) => day + "s").join("|")}))*\\b`,
@@ -336,9 +344,9 @@ export function parseRecurringAppointmentInput(
     base,
     relativeBase,
   );
-  if (weekly && !days.size)
+  if ((weekly || repeatInterval>1) && !days.size)
     days.add((parseDate(parsed.plannedDate || base).getDay() + 6) % 7);
-  if (!days.size) return { ...parsed, repeatDays: [] as number[] };
+  if (!days.size) return { ...parsed, repeatDays: [] as number[], repeatInterval };
   const first = parseDate(parsed.plannedDate || base);
   for (let offset = 0; offset < 7; offset++) {
     const day = addDays(first, offset);
@@ -347,7 +355,8 @@ export function parseRecurringAppointmentInput(
         ...parsed,
         plannedDate: dateKey(day),
         repeatDays: [...days].sort(),
+        repeatInterval,
       };
   }
-  return { ...parsed, repeatDays: [...days].sort() };
+  return { ...parsed, repeatDays: [...days].sort(), repeatInterval };
 }

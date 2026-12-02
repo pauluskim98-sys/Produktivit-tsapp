@@ -20,6 +20,7 @@ import { zoneOccurs, type CalendarZone } from "@/lib/calendar-zones";
 import { eventFlag, taskFlag, taskPriority } from "@/lib/task-colors";
 import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
 import { dateKey, addDays } from "@/lib/dates";
+import type { CalendarPointer } from "@/lib/calendar-interactions";
 import {
   creationRange as rawCreationRange,
   MINUTE_HEIGHT,
@@ -90,6 +91,7 @@ interface Props {
     days?: string[],
     drawn?: boolean,
     preview?:PendingCreation,
+    pointer?:CalendarPointer,
   ) => void;
   onSelectSlot: (day: string, time: string) => void;
   onDayOpen: (day: string) => void;
@@ -532,7 +534,7 @@ function TimeColumn({
         if (zoneMode || (e.target as HTMLElement).closest("button,article")) return;
         const minutes =
           (e.clientY - e.currentTarget.getBoundingClientRect().top) / scale;
-        onCreate(day, scheduleAt(clockMinute(minutes)).time);
+        onCreate(day, scheduleAt(clockMinute(minutes)).time, undefined, undefined, false, undefined,{x:e.clientX,y:e.clientY});
       }}
     >
       {zones?.filter((zone)=>zoneOccurs(zone,day)).flatMap((zone)=>splitAtSix(zone.start,zone.end).map((part)=>{
@@ -555,14 +557,14 @@ function TimeColumn({
                 (e.clientY -
                   e.currentTarget.parentElement!.getBoundingClientRect().top) /
                 scale;
-              onCreate(day, scheduleAt(clockMinute(minutes)).time, 60);
+              onCreate(day, scheduleAt(clockMinute(minutes)).time, 60, undefined, false, undefined,{x:e.clientX,y:e.clientY});
             }}
             onDoubleClick={(e) => {
               const minutes =
                 (e.clientY -
                   e.currentTarget.parentElement!.getBoundingClientRect().top) /
                 scale;
-              onCreate(day, scheduleAt(clockMinute(minutes)).time);
+              onCreate(day, scheduleAt(clockMinute(minutes)).time, undefined, undefined, false, undefined,{x:e.clientX,y:e.clientY});
             }}
           />
         );
@@ -574,7 +576,7 @@ function TimeColumn({
         <button
           className="night-create"
           aria-label={`Aufgabe am ${day} in der Nacht erstellen`}
-          onClick={() => onCreate(day, "00:00", 360)}
+          onClick={e => onCreate(day, "00:00", 360, undefined, false, undefined,e.detail?{x:e.clientX,y:e.clientY}:undefined)}
         />
         {todos
           .filter((t) => {
@@ -896,11 +898,11 @@ export default function Timeline(props: Props) {
             );
           props.onCreate(days[0], range.time, range.duration, days, true,{
             days,start:range.start,time:range.time,duration:range.duration,
-          });
+          },{x:e.clientX,y:e.clientY});
         } else {
           // Pointer capture targets the container on release, so handle taps here.
           suppressClick.current = true;
-          props.onCreate(d.day, scheduleAt(clockMinute(d.anchor)).time, 60);
+          props.onCreate(d.day, scheduleAt(clockMinute(d.anchor)).time, 60, undefined, false, undefined,{x:e.clientX,y:e.clientY});
         }
       }}
       onPointerCancel={() => {
