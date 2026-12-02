@@ -1,7 +1,7 @@
 import { accountConfig, sessionCookie, sessionSubject } from "./private-account";
 import { withAccountDatabase } from "./db";
 
-export function accountRoute(handler: (request: Request) => Response | Promise<Response>) {
+export function accountRoute(handler: (request: Request, subject?: string) => Response | Promise<Response>) {
   return async (request: Request) => {
     const config = accountConfig();
     if (config.mode === "local") return handler(request);
@@ -14,7 +14,7 @@ export function accountRoute(handler: (request: Request) => Response | Promise<R
     const origin = request.headers.get("origin");
     if (request.method !== "GET" && origin !== config.origin) return Response.json({error:"Diese Anfrage ist nicht erlaubt."},{status:403});
     try {
-      const response = await withAccountDatabase(subject,()=>handler(request));
+      const response = await withAccountDatabase(subject,()=>handler(request,subject));
       response.headers.set("Cache-Control","private, no-store");
       return response;
     } catch {

@@ -8345,8 +8345,11 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   font-family:inherit; font-size:16px; line-height:22px; font-weight:500; letter-spacing:-.25px;
   white-space:pre-wrap; overflow-wrap:break-word; tab-size:8;
 }
-.appointment-title-highlights mark { color:inherit; background:color-mix(in srgb, #60a889 35%, var(--surface)); border-radius:3px; }
-.appointment-title-highlights mark[data-kind="time"] { background:color-mix(in srgb, #6a9ce3 32%, var(--surface)); }
+.appointment-title-highlights mark {
+  color:inherit;background:color-mix(in srgb,#60a889 16%,var(--surface));border-radius:3px;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,#4c9667 78%,var(--surface));
+  box-decoration-break:clone;
+}
 
 .calendar-search { position:relative; display:flex; align-items:center; gap:5px; min-width:0; }
 .calendar-search .search-field { min-width:0; }
@@ -8502,6 +8505,11 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   box-shadow:0 4px 10px #49372120;opacity:0;pointer-events:none;
 }
 .journal-mood-row:is(:hover,:focus-within) .journal-mood-picker {opacity:1;pointer-events:auto;}
+.journal-inline .journal-mood-picker {inset:100% auto auto 0;padding:2px;box-shadow:0 3px 8px #49372120;}
+.journal-inline .journal-mood-scale {gap:3px;}
+.journal-inline .journal-mood-band {gap:0;padding:1px 2px;}
+.journal-inline .journal-mood-band svg {width:12px;height:12px;}
+.journal-inline .journal-mood-picker button {min-width:16px;height:17px;font-size:10px;}
 .journal-mood-scale {display:flex;align-items:flex-end;flex-wrap:wrap;gap:4px;}
 .journal-mood-band {
   display:grid;justify-items:center;gap:2px;padding:2px 3px;border-radius:6px;
@@ -8534,7 +8542,12 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-section-line[data-assigned="false"] .journal-section-prefix {color:var(--muted);opacity:.28;}
 .journal-section-line[data-assigned="false"]:hover .journal-section-prefix {opacity:1;}
-.journal-section-line[data-assigned="false"]:has(textarea:focus) .journal-section-prefix {opacity:0;pointer-events:none;}
+.journal-section-menu {
+  position:absolute;z-index:7;inset:auto 4px 100% auto;padding:3px;background:var(--surface);
+  border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px #242b2925;
+}
+.journal-section-menu button {border:0;border-radius:4px;padding:5px 8px;color:var(--danger);background:transparent;cursor:pointer;}
+.journal-section-menu button:hover {background:var(--surface-soft);}
 .journal-writing .journal-day-lesson {margin:0;padding-inline:4px;line-height:var(--journal-rule-step);}
 .journal-section-field {
   display:block;padding:0 4px;background:var(--journal-paper,var(--surface));cursor:text;

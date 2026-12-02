@@ -14,6 +14,8 @@ import NotebookMoodPicker from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import { sliceNoteRuns } from "@/lib/note-format";
+import { record } from "@/lib/client-history";
+import { journalHiddenKey } from "@/lib/journal-layout";
 
 type Bookmark = { id:string; date:string; title:string; color?:string };
 const stickerColors=["#f5da85","#f4b7ad","#c9e1bb","#b7d9f5","#d9c4ec"];
@@ -90,20 +92,21 @@ function JournalFieldEditor({field,value,noteKey,onSave}:{
   </label>;
 }
 
-function JournalSectionLine({field,date,notes,onSave,lessons}:{
-  field:JournalField;date:string;notes:Record<string,string>;onSave:(key:string,value:string)=>Promise<void>;lessons:string[];
+function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
+  field:JournalField;date:string;notes:Record<string,string>;onSave:(key:string,value:string)=>Promise<void>;onRemove:()=>void;lessons:string[];
 }) {
   const sectionKey=journalFieldKey(date,field.id);
   const freeKey=journalFreeLineKey(date,field.id);
-  const section=useAutosaveText(notes[sectionKey]||"",text=>onSave(sectionKey,text),`lifemap-${sectionKey}-draft`);
-  const free=useAutosaveText(notes[freeKey]||"",text=>onSave(freeKey,text),`lifemap-${freeKey}-draft`);
+  const section=useAutosaveText(notes[sectionKey]||notes[freeKey]||"",async text=>{
+    await onSave(sectionKey,text);
+    if(notes[freeKey])await onSave(freeKey,"");
+  },`lifemap-${sectionKey}-draft`);
   const [chosen,setChosen]=useState(false);
+  const [menu,setMenu]=useState(false);
   const [prefixWidth,setPrefixWidth]=useState(0);
   const editor=useRef<HTMLTextAreaElement>(null);
   const prefix=useRef<HTMLButtonElement>(null);
   const assigned=chosen || !!section.text || !!lessons.length;
-  const active=assigned?section:free;
-  const hasFreeText=!!free.text && !assigned;
   useEffect(()=>{
     const element=prefix.current;
     if(!element)return;
@@ -112,19 +115,25 @@ function JournalSectionLine({field,date,notes,onSave,lessons}:{
     const observer=new ResizeObserver(measure);
     observer.observe(element);
     return ()=>observer.disconnect();
-  },[hasFreeText]);
+  },[]);
   return <div className="journal-section-line" data-section-id={field.id}
-    data-assigned={assigned} data-free={hasFreeText}>
-    {!hasFreeText && <button ref={prefix} className="journal-section-prefix" type="button"
-      title={field.title} onMouseDown={event=>event.preventDefault()} onClick={()=>{
-        setChosen(true);
-        editor.current?.focus();
-      }}>{field.title.replace(/[:\s]+$/,"")}:</button>}
+    data-assigned={assigned}
+    onContextMenu={event=>{
+      if(editor.current && editor.current.selectionStart!==editor.current.selectionEnd)return;
+      event.preventDefault();event.stopPropagation();setMenu(true);
+    }}
+    onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(false);}}>
+    <button ref={prefix} className="journal-section-prefix" type="button"
+      title={field.title} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.focus()}>{field.title.replace(/[:\s]+$/,"")}:</button>
     <textarea ref={editor} rows={1} maxLength={10000} aria-label={field.title}
       style={{textIndent:assigned?`${prefixWidth}px`:undefined}}
-      value={active.text} onChange={event=>active.setText(event.target.value)} onBlur={()=>{void active.flush();setChosen(false);}}/>
+      value={section.text} onFocus={()=>setChosen(true)} onChange={event=>section.setText(event.target.value)}
+      onBlur={()=>{void section.flush();setChosen(false);}}/>
+    {menu && <div className="journal-section-menu" role="menu" onKeyDown={event=>{
+      if(event.key==="Escape"){event.stopPropagation();setMenu(false);}
+    }}><button type="button" role="menuitem" autoFocus onClick={()=>{setMenu(false);onRemove();}}>Abschnitt löschen</button></div>}
     {lessons.map((text,index)=><p className="journal-day-lesson" key={index}>{text}</p>)}
-    {(section.error || free.error) && <span role="alert">{section.error || free.error}</span>}
+    {section.error && <span role="alert">{section.error}</span>}
   </div>;
 }
 
@@ -179,11 +188,13 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,available,busy}:{
   </section>;
 }
 
-export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods}:{
+export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods,initialHeft,onOpenHeft}:{
   embedded?:boolean;
   startInMood?:boolean;
   calendarMoods?:boolean;
   onToggleCalendarMoods?:()=>void;
+  initialHeft?:string|null;
+  onOpenHeft?:(id:string)=>void;
   date:string;notes:Record<string,string>;moods:Record<string,NotebookMood>;lessons:NotebookLesson[];
   preferences:NotePreferences;onDate:(date:string)=>void;onClose:()=>void;
   onCalendarPeriod:(date:string,view:"week"|"month"|"year")=>void;
@@ -191,7 +202,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
 }) {
   const [query,setQuery]=useState("");
   const [section,setSection]=useState<"page"|"week"|"month"|"moods">(startInMood?"moods":"page");
-  const [openHeft,setOpenHeft]=useState<string|null>(null);
+  const [openHeft,setOpenHeft]=useState<string|null>(initialHeft ?? null);
   const [stickerField,setStickerField]=useState<JournalField|null>(null);
   const [layoutDraft,setLayoutDraft]=useState<JournalField[]|null>(null);
   const [savingLayout,setSavingLayout]=useState(false);
@@ -293,6 +304,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   const sectionStickers=useMemo(()=>journalSectionCatalog(notes),[notes]);
   const activeHeft=sectionStickers.find(item=>item.id===openHeft);
   const placedStickers=readPlacedStickers(notes[journalPlacedKey(date)]);
+  const hiddenSections=readPlacedStickers(notes[journalHiddenKey(date)]);
   const pages=useMemo(()=>Object.entries(notes).flatMap(([key,content])=>{
     if(!content || !/^(?:journal:|journal-field:|journal-heft:|journal-line:|journal-mood:)/.test(key))return [];
     const date=key.match(/\d{4}-\d{2}-\d{2}$/)?.[0];
@@ -312,11 +324,23 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   const focusField=(id:string)=>window.setTimeout(()=>{
     journal.current?.querySelector<HTMLTextAreaElement>(`[data-section-id="${id}"] textarea`)?.focus();
   },80);
-  function placeSticker(sticker:JournalSectionSticker) {
+  async function placeSticker(sticker:JournalSectionSticker) {
     choose(date);
     if(pageFields.some(field=>field.id===sticker.id)){focusField(sticker.id);return;}
-    void onSave(journalPlacedKey(date),JSON.stringify([...placedStickers,sticker.id]))
-      .then(()=>focusField(sticker.id)).catch(report);
+    try {
+      if(!placedStickers.includes(sticker.id))await onSave(journalPlacedKey(date),JSON.stringify([...placedStickers,sticker.id]));
+      if(hiddenSections.includes(sticker.id))await onSave(journalHiddenKey(date),JSON.stringify(hiddenSections.filter(id=>id!==sticker.id)));
+      focusField(sticker.id);
+    }catch(error){report(error as Error);}
+  }
+  async function hideSection(id:string) {
+    const key=journalHiddenKey(date);
+    const before=notes[key] || "[]";
+    const after=JSON.stringify([...hiddenSections,id]);
+    try{
+      await onSave(key,after);
+      record({undo:()=>onSave(key,before),redo:()=>onSave(key,after)});
+    }catch(error){report(error as Error);}
   }
   function addDefault(field:JournalField) {
     const key=journalLayoutKey(date);
@@ -399,6 +423,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
     ...sectionStickers.filter(item=>!isBuiltIn(item) && item.id!==sticker.id),sticker,
   ]));
   const openSticker=(item:JournalSectionSticker)=>{
+    if(embedded && onOpenHeft){onOpenHeft(item.id);return;}
     setOpenHeft(item.id);setLayoutDraft(null);setQuery("");setSection("page");setPreview(null);closeInlineMenu();
   };
   const stickers=<aside className="journal-stickers" aria-label="Markiersticker">
@@ -533,7 +558,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
               {summary.days.map(day=>{
                 const dayFields=journalPageSections(notes,day,sectionStickers).flatMap(field=>[
                   {id:field.id,title:field.title,text:notes[journalFieldKey(day,field.id)]},
-                  {id:`${field.id}:free`,title:"",text:notes[journalFreeLineKey(day,field.id)]},
+                  {id:`${field.id}:free`,title:"",text:notes[journalFieldKey(day,field.id)]?undefined:notes[journalFreeLineKey(day,field.id)]},
                 ]).filter(field=>field.text?.trim());
                 const page=pages.find(entry=>entry.key===journalPageKey(day));
                 const dayLessons=lessons.filter(lesson=>lesson.date===day);
@@ -564,6 +589,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
               </>}
               mood={<JournalMoodRow date={date} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
               sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave}
+                onRemove={()=>void hideSection(field.id)}
                 lessons={field.id===learningsSticker.id ? lessons.filter(lesson=>lesson.date===date).map(lesson=>lesson.text) : []}/>)}
               save={text=>onSave(journalPageKey(date),text)}/>
           </>}

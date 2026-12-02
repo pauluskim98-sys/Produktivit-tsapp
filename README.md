@@ -84,7 +84,7 @@ Die Datenbank liegt unter `data/raum.sqlite`, optional über `DATABASE_PATH` än
 - Fonts liegen lokal bei und verursachen keine Anfragen an Google Fonts.
 - Der Service Worker speichert nur Offline-Hinweis und Icons. Aufgaben- und Chat-API werden nicht gecacht.
 
-Die Web-App hat aktuell ein lokales Profil. Benutzerkonten, Cloud-Synchronisation und native Apps sind die nächste Ausbaustufe, kein Teil dieser lokalen Version.
+Die lokale Version speichert im lokalen Profil. Für eine HTTPS-Browserinstallation mit getrennten Google-Konten, dauerhaftem Speicher und Kalenderabos siehe [Google-Einrichtung](GOOGLE-SETUP.md).
 
 ## Tests
 

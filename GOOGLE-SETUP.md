@@ -10,6 +10,10 @@ Alle öffnen dieselbe HTTPS-Adresse und melden sich mit Google an. Jede Person e
 
 WhatsApp, Todoist und System-Erinnerungen sind in dieser Serverversion deaktiviert. KI nutzt nur den für das jeweilige Konto eingerichteten Schlüssel. Kalenderverbindungen können manuell aktualisiert werden; die lokalen Hintergrunddienste laufen im Mehrbenutzerbetrieb nicht.
 
+## LifeMap in anderen Kalendern abonnieren
+
+Nach der Anmeldung öffnet **Kalender & Einstellungen → Kalender abonnieren** einen privaten Abolink. Diesen beispielsweise in Google Kalender unter **Weitere Kalender → Per URL** hinzufügen. Eine früher importierte ICS-Datei bleibt eine Momentaufnahme. Das Abo zeigt die Termine aus dem zugehörigen LifeMap-Konto und wird in dem vom Kalenderanbieter vorgegebenen Rhythmus abgerufen. Änderungen am Abo-Kalender werden in LifeMap vorgenommen. Wer den Link hat, kann die exportierten Termine lesen. Der Link lässt sich in LifeMap widerrufen und neu erstellen.
+
 ## Vorbereiteter Fly.io-Start
 
 `fly.toml` ist für eine Maschine in Frankfurt, eine persistente Platte und die vorgesehene Adresse `https://lifemap-planer-6d4e.fly.dev` vorbereitet. Diese Adresse wird erst nach der Veröffentlichung erreichbar. Der exakte Rücksprung für Google lautet `https://lifemap-planer-6d4e.fly.dev/api/auth/google/callback`.

@@ -32,6 +32,7 @@ import NotebookColumns from "./notebook-columns";
 import { readJournalMood } from "@/lib/journal-layout";
 import NotebookJournal from "./notebook-journal";
 import CalendarSearch, { type CalendarSearchResult } from "./calendar-search";
+import CalendarSubscriptionSettings from "./calendar-subscription-settings";
 import NotebookAddRow from "./notebook-add-row";
 import ColorSwatches from "./color-swatches";
 import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initialNotebookSession, notebookColumnKey, notebookFeatures, readNotebookSession, updateWeeklyNotebookLayout, weeklyNotebookLayout, moodPresentation, type NotebookLesson, type NotebookMood, type NotebookColumn, type NotebookLayout, type NotebookTemplate } from "@/lib/notebook-layout";
@@ -559,7 +560,8 @@ export default function Planner() {
   const [freshNote,setFreshNote]=useState<string|null>(null);
   const [journalDate,setJournalDate]=useState<string|null>(null);
   const [journalStartsInMood,setJournalStartsInMood]=useState(false);
-  useEffect(()=>{if(!journalDate)setJournalStartsInMood(false);},[journalDate]);
+  const [openJournalHeft,setOpenJournalHeft]=useState<string|null>(null);
+  useEffect(()=>{if(!journalDate){setJournalStartsInMood(false);setOpenJournalHeft(null);}},[journalDate]);
   const [notebookJournalDate,setNotebookJournalDate]=useState<string|null>(null);
   useEffect(()=>{
     const url=new URL(location.href);
@@ -706,6 +708,10 @@ export default function Planner() {
   };
   function renderJournal(date:string,embedded=false){
     return <NotebookJournal key={!embedded && journalStartsInMood?"moods":"journal"} date={date} embedded={embedded} notes={state.dayNotes}
+      initialHeft={embedded?undefined:openJournalHeft}
+      onOpenHeft={embedded?(id)=>{
+        setOpenJournalHeft(id);setJournalStartsInMood(false);setJournalDate(date);
+      }:undefined}
       startInMood={!embedded && journalStartsInMood} calendarMoods={moodView}
       onToggleCalendarMoods={()=>setMoodView(current=>!current)}
       moods={notebookMoods} lessons={notebookLessons} preferences={notePreferences}
@@ -3919,7 +3925,8 @@ function Detail({
   );
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
-      if(e.target===panelRef.current && isTitleKey(e))return;
+      if(e.defaultPrevented || e.isComposing)return;
+      if(e.target===panelRef.current && isTitleKey(e) && !taskColorForKey(e.key))return;
       if (
         (e.metaKey || e.ctrlKey) &&
         ["z", "y"].includes(e.key.toLowerCase()) &&
@@ -3976,6 +3983,7 @@ function Detail({
         )
       ) {
         e.preventDefault();
+        e.stopPropagation();
         update({
           color: taskColorForKey(e.key),
         });
@@ -4005,7 +4013,6 @@ function Detail({
     >
       <aside
         ref={panelRef}
-        data-initial-focus={isNew?undefined:true}
         data-type-title="task"
         data-draft-editor
         className="detail-panel compact-detail"
@@ -4045,10 +4052,10 @@ function Detail({
         onMouseDown={(e) => {
           if (
             !(e.target as HTMLElement).closest(
-              "input,textarea,select,button,a,[contenteditable]",
+              "input,textarea,select,button,a,summary,label,[contenteditable]",
             )
           )
-            e.currentTarget.focus();
+            {e.preventDefault();e.currentTarget.focus({preventScroll:true});}
         }}
       >
         <div className="detail-top">
@@ -4059,7 +4066,7 @@ function Detail({
           <button
             type="button"
             className="icon-button"
-            aria-label="Details schließen und speichern"
+            aria-label={isNew?"Entwurf schließen":"Details schließen und speichern"}
             onClick={close}
           >
             <X size={19} />
@@ -4078,7 +4085,7 @@ function Detail({
             </div>}
             <textarea
               onScroll={event=>{if(titleHighlight.current)titleHighlight.current.style.transform=`translateY(${-event.currentTarget.scrollTop}px)`;}}
-              data-initial-focus={isNew ? true : undefined}
+              data-initial-focus
               data-title-field
               placeholder="Was möchtest du erledigen?"
               data-shortcut="Enter → Termin erstellen / speichern · Shift Enter → neue Zeile"
@@ -4738,7 +4745,7 @@ function Detail({
             )}
           </div>
         </div>
-        <div className="detail-bottom">
+        {!isNew && <div className="detail-bottom">
           <IconButton
             title="Aufgabe löschen"
             className="delete-button"
@@ -4767,11 +4774,9 @@ function Detail({
             )}
             {screenshot
               ? "Screenshot übernehmen"
-              : isNew
-                ? "Aufgabe hinzufügen"
-                : "Speichern"}
+              : "Speichern"}
           </button>
-        </div>
+        </div>}
       </aside>
     </div>
   );
@@ -5116,6 +5121,7 @@ function Settings({
             <Download size={15} /> LifeMap-Kalender exportieren (.ics)
           </a>
         </details>
+        <CalendarSubscriptionSettings/>
         <details className="settings-section"><summary>Datensicherung</summary>
           <a className="secondary-button" href="/api/export" download>
             <Download size={15} />

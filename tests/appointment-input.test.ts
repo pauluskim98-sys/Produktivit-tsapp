@@ -183,5 +183,7 @@ test("recurring input keeps recognition ranges relative to the editable title",(
   const text="Lesen jeden Tag um 12:30";
   const result=parseRecurringAppointmentInput(text,base);
   assert.equal(result.title,"Lesen");
-  assert.equal(text.slice(result.spans[0].start,result.spans[0].end),"um 12:30");
+  assert.deepEqual(result.spans.map(span=>[span.kind,text.slice(span.start,span.end)]),[
+    ["repeat","jeden Tag"],["time","um 12:30"],
+  ]);
 });

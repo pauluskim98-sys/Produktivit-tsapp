@@ -19,11 +19,12 @@ export const journalMoodKey = (date: string) => `journal-mood:${date}`;
 export const journalFieldKey = (date: string, id: string) => `journal-field:${id}:${date}`;
 export const journalFreeLineKey = (date: string, id: string) => `journal-line:${id}:${date}`;
 export const journalPlacedKey = (date: string) => `journal-sections:${date}`;
+export const journalHiddenKey = (date: string) => `journal-hidden:${date}`;
 export const journalHeftKey = (id: string) => `journal-heft:${id}`;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function isJournalKey(key: string): boolean {
-  const pattern = /^(?:journal|journal-layout|journal-mood|journal-sections|journal-(?:field|line):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\d{4}-\d{2}-\d{2})$/i;
+  const pattern = /^(?:journal|journal-layout|journal-mood|journal-sections|journal-hidden|journal-(?:field|line):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\d{4}-\d{2}-\d{2})$/i;
   return key === "journal-bookmarks" || key === journalStickerKey ||
     (key.startsWith("journal-heft:") && uuid.test(key.slice("journal-heft:".length))) ||
     isDateKey(pattern.exec(key)?.[1]);
@@ -88,7 +89,8 @@ export function journalPageSections(notes: Record<string,string>, date: string, 
     sections.delete(sticker.id);
     sections.set(sticker.id,sticker);
   }
-  return [...sections.values()];
+  const hidden=new Set(readPlacedStickers(notes[journalHiddenKey(date)]));
+  return [...sections.values()].filter(field=>!hidden.has(field.id));
 }
 
 export function journalFieldsFor(notes: Record<string, string>, date: string): JournalField[] {

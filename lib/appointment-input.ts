@@ -2,7 +2,7 @@ import { addressFromText, phonesFromText } from "./addresses.ts";
 import { addDays, dateKey, isDateKey, parseDate } from "./dates.ts";
 import { normalizeClockNotation } from "./clock-notation.ts";
 
-type AppointmentSpan = { start: number; end: number; kind: "date" | "time" };
+type AppointmentSpan = { start: number; end: number; kind: "date" | "time" | "duration" | "repeat" };
 
 const monthNames = [
   "januar|jan|jänner|jaenner",
@@ -60,6 +60,7 @@ export function parseAppointmentInput(
     );
     if (minutes >= 1 && minutes <= 10080) {
       explicitDuration = minutes;
+      spans.push({start:length.index!,end:length.index!+length[0].length,kind:"duration"});
       text = text.replace(length[0], omit);
     }
   }
@@ -293,6 +294,11 @@ export function parseRecurringAppointmentInput(
 ) {
   const days = new Set<number>();
   let repeatInterval = 1;
+  const repeatSpans:AppointmentSpan[]=[];
+  const hideRepeat = (raw:string,index:number) => {
+    repeatSpans.push({start:index,end:index+raw.length,kind:"repeat"});
+    return omit(raw);
+  };
   const addWeekdays = (list: string) => {
     for (const item of list.matchAll(
       new RegExp(`\\b(${weekdayPattern})(?![\\p{L}\\p{N}])`, "giu"),
@@ -305,45 +311,46 @@ export function parseRecurringAppointmentInput(
     }
   };
   const cleaned = text
-    .replace(/\b(?:jeden\s+tag|alle\s+tage|täglich)\b/gi, (raw) => {
+    .replace(/\b(?:jeden\s+tag|alle\s+tage|täglich)\b/gi, (raw,index:number) => {
       for (let i = 0; i < 7; i++) days.add(i);
-      return omit(raw);
+      return hideRepeat(raw,index);
     })
-    .replace(/\b(?:werktags|unter\s+der\s+woche)\b/gi, (raw) => {
+    .replace(/\b(?:werktags|unter\s+der\s+woche)\b/gi, (raw,index:number) => {
       for (let i = 0; i < 5; i++) days.add(i);
-      return omit(raw);
+      return hideRepeat(raw,index);
     })
-    .replace(recurringList, (raw, list: string) => {
+    .replace(recurringList, (raw, list: string,index:number) => {
       addWeekdays(list);
-      return omit(raw);
+      return hideRepeat(raw,index);
     })
-    .replace(/\b(?:alle\s+(\d{1,2}|zwei|drei|vier)\s+wochen|jede\s+zweite\s+woche|zweiwöchentlich)\b/gi, (raw, value?:string) => {
+    .replace(/\b(?:alle\s+(\d{1,2}|zwei|drei|vier)\s+wochen|jede\s+zweite\s+woche|zweiwöchentlich)\b/gi, (raw, value:string|undefined,index:number) => {
       const number = value?.toLowerCase();
       const interval = number==="zwei"?2:number==="drei"?3:number==="vier"?4:number?Number(number):2;
       if(interval<1 || interval>52)return raw;
       repeatInterval=interval;
-      return omit(raw);
+      return hideRepeat(raw,index);
     })
     .replace(
       new RegExp(
         `\\b(?:${recurringDays.map((day) => day + "s").join("|")})(?:\\s*(?:,|/|und|&)\\s*(?:${recurringDays.map((day) => day + "s").join("|")}))*\\b`,
         "gi",
       ),
-      (list) => {
+      (list,index:number) => {
         addWeekdays(list);
-        return omit(list);
+        return hideRepeat(list,index);
       },
     )
-    .replace(/(?<!\bfür\s)(?<!\bwie\s)\bimmer\b(?!\s+wieder\b)/gi, (raw) => {
+    .replace(/(?<!\bfür\s)(?<!\bwie\s)\bimmer\b(?!\s+wieder\b)/gi, (raw,index:number) => {
       if (!days.size) for (let i = 0; i < 7; i++) days.add(i);
-      return omit(raw);
+      return hideRepeat(raw,index);
     });
   const weekly = /\bwöchentlich\b/i.test(cleaned);
   const parsed = parseAppointmentInput(
-    cleaned.replace(/\bwöchentlich\b/gi, omit),
+    cleaned.replace(/\bwöchentlich\b/gi, hideRepeat),
     base,
     relativeBase,
   );
+  parsed.spans=[...parsed.spans,...repeatSpans].sort((a,b)=>a.start-b.start);
   if ((weekly || repeatInterval>1) && !days.size)
     days.add((parseDate(parsed.plannedDate || base).getDay() + 6) % 7);
   if (!days.size) return { ...parsed, repeatDays: [] as number[], repeatInterval };

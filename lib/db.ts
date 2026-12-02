@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS CalendarTitleAlias (userId TEXT NOT NULL, originalTit
 CREATE TABLE IF NOT EXISTS CalendarHistory (id TEXT PRIMARY KEY, before TEXT NOT NULL, after TEXT NOT NULL, createdAt INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS CalendarRule (connectionId TEXT NOT NULL REFERENCES CalendarConnection(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(connectionId,kind,key));
 CREATE TABLE IF NOT EXISTS LifeState (id INTEGER PRIMARY KEY, content TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS CalendarSubscription (id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS todo_day ON Todo(userId, plannedDate, position);
 CREATE INDEX IF NOT EXISTS calendar_start ON CalendarEvent(start);
 `);
