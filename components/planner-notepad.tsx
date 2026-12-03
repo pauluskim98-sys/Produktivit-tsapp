@@ -4,7 +4,7 @@ import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
 import ColorSwatches from "@/components/color-swatches";
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { ChevronLeft, ChevronRight, Paperclip } from "lucide-react";
 import type { Todo } from "@/lib/types";
@@ -266,11 +266,10 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           onChange={(event)=>patch(0,{text:event.target.value})} onKeyDown={(event)=>{
             if(event.key==="Enter" && !event.nativeEvent.isComposing){
               event.preventDefault();
-              event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>(".rich-note-field")?.focus();
+              event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>("[data-journal-mood-reason],.rich-note-field")?.focus();
             }
           }}/>;
-          const heading=titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
-          return afterTitle ? <>{heading}{afterTitle}</> : heading;
+          return titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
         }
         if(line.taskId && tasks && onTaskOpen){
           const todo=tasks.find((item)=>item.id===line.taskId && item.tags.includes("stored") && noteDate && item.tags.includes(parkedNoteTag(noteDate)));
@@ -463,7 +462,9 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         if(event.target!==event.currentTarget)return;
         const last=Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".rich-note-field,textarea,input.notebook-title")).at(-1);
         last?.focus();
-      }}>{lines.map(renderLine)}{afterText}</div>}
+    }}>{lines.map((line,index)=>index===0 && afterTitle
+      ? <Fragment key={index}>{renderLine(line,index)}{afterTitle}</Fragment>
+      : renderLine(line,index))}{afterText}</div>}
       {lines.map(({mood})=>mood && <div className="notebook-mood-entry" key={mood.date}>
         <span aria-hidden="true" style={{backgroundColor:moodPresentation(mood).color}}/>
         <time dateTime={mood.date}>{mood.date.split("-").reverse().join(".")}</time>

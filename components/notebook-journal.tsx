@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Smile, Trash2, X } from "lucide-react";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
@@ -17,6 +17,7 @@ import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import { sliceNoteRuns } from "@/lib/note-format";
 import { record } from "@/lib/client-history";
 import { journalHiddenKey } from "@/lib/journal-layout";
+import { journalMoodReasonLimit, updateJournalMood } from "@/lib/journal-layout";
 
 type Bookmark = { id:string; date:string; title:string; color?:string };
 const stickerColors=["#f5da85","#f4b7ad","#c9e1bb","#b7d9f5","#d9c4ec"];
@@ -77,15 +78,24 @@ function JournalMoodRow({date,value,stored,save}:{
 }) {
   const {text,setText,flush,error}=useAutosaveText(stored ?? JSON.stringify(value ?? null),save,`lifemap-journal-mood-draft:${date}`);
   const current=readJournalMoodEntry(date,text);
-  const score=current?.score ?? null;
-  const update=(nextScore:number|null,reason:string)=>setText(JSON.stringify(
-    nextScore===null && !reason ? null : {date,score:nextScore,reason,scale:10},
-  ));
-  return <div className="journal-mood-row">
-    <NotebookMoodPicker value={current?.score===null?undefined:current} onScore={next=>update(next,current?.reason ?? "")}/>
-    <textarea aria-label={score===null?"Tagebuchzeile unter dem Titel":"Warum diese Stimmung?"} placeholder={score===null?undefined:"Weil …"}
-      rows={1} maxLength={6000} value={current?.reason ?? ""}
-      onChange={event=>update(score,event.target.value)} onBlur={()=>void flush()}/>
+  const mood=current?.score===null?undefined:current;
+  const presentation=mood && moodPresentation(mood);
+  const reasonField=useRef<HTMLTextAreaElement>(null);
+  return <div className="journal-mood-row" data-rated={!!mood} style={{"--mood-color":presentation?.color} as React.CSSProperties}>
+    <span className="journal-mood-indicator" title={presentation?.label ?? "Stimmung wählen"}>
+      {mood?<span className="journal-mood-dot" role="img" aria-label={presentation?.label}/>:<Smile size={15} role="img" aria-label="Stimmung wählen"/>}
+    </span>
+    <NotebookMoodPicker value={mood} onScore={score=>{
+      setText(previous=>updateJournalMood(date,previous,{score}));
+      void flush();
+      if(score!==null)reasonField.current?.focus({preventScroll:true});
+    }}/>
+    <textarea ref={reasonField} data-journal-mood-reason aria-label={mood?"Warum diese Stimmung?":"Tagebuchzeile unter dem Titel"}
+      placeholder={mood?"Weil …":undefined} rows={1} maxLength={journalMoodReasonLimit} value={current?.reason ?? ""}
+      onChange={event=>{
+        const reason=event.target.value;
+        setText(previous=>updateJournalMood(date,previous,{reason}));
+      }} onBlur={()=>void flush()}/>
     {error && <span role="alert">{error}</span>}
   </div>;
 }

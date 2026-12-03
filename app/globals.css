@@ -8504,13 +8504,24 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-inline-menu .journal-search {margin-left:0;}
 .journal-mood-row {position:relative;min-height:var(--journal-rule-step);}
+.journal-mood-indicator {
+  position:absolute;inset:0 auto auto 3px;display:grid;place-items:center;
+  width:21px;height:var(--journal-rule-step);color:var(--muted);opacity:.35;
+}
+.journal-mood-row[data-rated="true"] .journal-mood-indicator {
+  color:color-mix(in srgb,var(--mood-color) 78%,var(--ink));opacity:1;
+}
+.journal-mood-indicator:hover {opacity:1;}
+.journal-mood-dot {width:9px;height:9px;border-radius:50%;background:currentColor;}
 .journal-mood-picker {
-  position:absolute;z-index:5;inset:auto auto 100% 0;max-width:100%;padding:3px;
+  position:absolute;z-index:5;inset:calc(var(--journal-rule-step) - 1px) auto auto 0;max-width:100%;padding:3px;
   border:1px solid var(--journal-rule);border-radius:7px;background:var(--journal-paper);
   box-shadow:0 4px 10px #49372120;opacity:0;pointer-events:none;
 }
-.journal-mood-row:is(:hover,:focus-within) .journal-mood-picker {opacity:1;pointer-events:auto;}
-.journal-inline .journal-mood-picker {inset:100% auto auto 0;padding:2px;box-shadow:0 3px 8px #49372120;}
+.journal-mood-row:hover:not(:has(textarea:focus)) .journal-mood-picker,
+.journal-mood-row:has(.journal-mood-indicator:hover) .journal-mood-picker,
+.journal-mood-picker:is(:hover,:focus-within) {opacity:1;pointer-events:auto;}
+.journal-inline .journal-mood-picker {padding:2px;box-shadow:0 3px 8px #49372120;}
 .journal-inline .journal-mood-scale {gap:3px;}
 .journal-inline .journal-mood-band {gap:0;padding:1px 2px;}
 .journal-inline .journal-mood-band svg {width:12px;height:12px;}
@@ -8539,6 +8550,7 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   padding:0 4px;resize:none;border:0;border-radius:0;background:transparent;color:inherit;
   font:inherit;line-height:var(--journal-rule-step);outline:none;
 }
+.journal-writing .journal-mood-row textarea {padding-inline-start:27px;}
 .journal-section-line {position:relative;}
 .journal-section-prefix {
   position:absolute;z-index:1;inset:0 auto auto 4px;max-width:70%;height:var(--journal-rule-step);

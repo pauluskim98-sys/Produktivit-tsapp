@@ -16,6 +16,7 @@ export const builtInJournalStickers = [learningsSticker,decisionSticker];
 export const journalPageKey = (date: string) => `journal:${date}`;
 export const journalLayoutKey = (date: string) => `journal-layout:${date}`;
 export const journalMoodKey = (date: string) => `journal-mood:${date}`;
+export const journalMoodReasonLimit=6000;
 export const journalFieldKey = (date: string, id: string) => `journal-field:${id}:${date}`;
 export const journalFreeLineKey = (date: string, id: string) => `journal-line:${id}:${date}`;
 export const journalPlacedKey = (date: string) => `journal-sections:${date}`;
@@ -118,4 +119,10 @@ export function readJournalMoodEntry(date: string, value: string): NotebookMood 
 export function readJournalMood(date: string, value: string): NotebookMood | undefined {
   const mood=readJournalMoodEntry(date,value);
   return mood?.score===null?undefined:mood;
+}
+export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string}) {
+  const current=readJournalMoodEntry(date,value);
+  const score=patch.score===undefined?current?.score ?? null:patch.score;
+  const reason=patch.reason ?? current?.reason ?? "";
+  return JSON.stringify(score===null && !reason?null:{date,score,reason,scale:10});
 }

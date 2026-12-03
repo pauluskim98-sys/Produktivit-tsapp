@@ -51,7 +51,8 @@ export function useAutosaveText(
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
-  const setText = (next: string) => {
+  const setText = (update: string | ((current: string) => string)) => {
+    const next = typeof update === "function" ? update(latest.current) : update;
     dirty.current = true;
     latest.current = next;
     if (draftKey) localStorage.setItem(draftKey,next);

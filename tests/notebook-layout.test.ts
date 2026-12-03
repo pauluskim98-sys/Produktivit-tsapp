@@ -4,6 +4,7 @@ import { addNotebookColumns, applyNotebookTemplate, defaultJournalTab, defaultNo
 import { stepCalendarPeriod } from "../lib/calendar-interactions.ts";
 import { notebookColumnParent, notebookPeriodKey, notebookPeriodOf, replaceNotebookPeriod, stepNotebookPeriod } from "../lib/notebook.ts";
 import { decisionSticker, learningsSticker, isJournalKey, journalFieldKey, journalFreeLineKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalMood, readJournalMoodEntry, readJournalStickers, readPlacedStickers } from "../lib/journal-layout.ts";
+import { updateJournalMood } from "../lib/journal-layout.ts";
 import { parkedNoteTag } from "../lib/planner-day.ts";
 
 test("fresh notebooks start with diary, calendar week, then a checklist", () => {
@@ -168,6 +169,16 @@ test("the 10-point scale distinguishes new scores from legacy moods",()=>{
   }
   assert.equal(readJournalMood(date,JSON.stringify({date,score:11,scale:10,reason:""})),undefined);
   assert.deepEqual([1,2,3,4,5,6,7,8,9,10].map(moodBand),[0,0,1,1,1,2,2,2,3,3]);
+});
+
+test("editing a long mood reason keeps the last selected score and vice versa",()=>{
+  const date="2026-11-27";
+  const reason='Mehrere "Zeilen"\n'.repeat(280);
+  const rated=updateJournalMood(date,"",{score:7});
+  const written=updateJournalMood(date,rated,{reason});
+  assert.deepEqual(readJournalMood(date,written),{date,score:7,reason,scale:10});
+  assert.equal(readJournalMood(date,updateJournalMood(date,written,{score:3}))?.reason,reason);
+  assert.deepEqual(readJournalMoodEntry(date,updateJournalMood(date,written,{score:null})),{date,score:null,reason});
 });
 
 test("date preview scrolling steps across boundaries without changing the displayed period type",()=>{
