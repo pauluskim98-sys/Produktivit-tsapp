@@ -1,5 +1,5 @@
 import type { CalendarEvent } from "../types";
-import { readEventDetails } from "./event-edit.ts";
+import { applyRecurringSchedule, readEventDetails, readRecurringDetails } from "./event-edit.ts";
 export type CalendarRule = { connectionId:string; kind:"event"|"series"|"title"|"group"|"group-title"; key:string; label:string; title:string; color:string; hidden:number; details?:string };
 export type NativeCalendarConfig = {id:"lifemap";name:string;color:string;rules:CalendarRule[]};
 export const nativeCalendarDefaults:NativeCalendarConfig={id:"lifemap",name:"Lifemap",color:"#27845e",rules:[]};
@@ -30,10 +30,16 @@ export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[])
       return rule.kind==="title" ? !event.seriesId && title===rule.key : title.includes(rule.key);
     });
     if(matches.some((r)=>r.hidden))return [];
-    const ordered=[...matches.filter((r)=>r.kind==="group"),...matches.filter((r)=>r.kind==="group-title"),...matches.filter((r)=>r.kind==="series"),...matches.filter((r)=>r.kind==="event")];
+    const ordered=[...matches.filter((r)=>r.kind==="group"),...matches.filter((r)=>r.kind==="group-title"),...matches.filter((r)=>r.kind==="series" || r.kind==="title"),...matches.filter((r)=>r.kind==="event")];
     return [ordered.reduce((e,r)=>{
       let details={};
-      if(r.details)try{details=readEventDetails(JSON.parse(r.details));}catch{}
+      if(r.details)try{
+        const stored=JSON.parse(r.details);
+        if(r.kind==="series" || r.kind==="title"){
+          const {schedule,...fields}=readRecurringDetails(stored);
+          details=schedule?{...fields,...applyRecurringSchedule(e,schedule)}:fields;
+        }else details=readEventDetails(stored);
+      }catch{}
       return {...e,...details,...(r.title?{title:r.title}:{}),...(r.color?{color:r.color}:{}),...(r.kind.startsWith("group")?{group:r.label}:{})};
     },event)];
   });

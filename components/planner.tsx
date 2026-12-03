@@ -521,6 +521,7 @@ export default function Planner() {
   },[]);
   const [calendarEventEdit,setCalendarEventEdit]=useState<CalendarEvent|null>(null);
   const [calendarDeleteOnly,setCalendarDeleteOnly]=useState(false);
+  const [calendarScheduleDraft,setCalendarScheduleDraft]=useState<{id:string;schedule:EventSchedule}|null>(null);
   const [hiddenCalendars,setHiddenCalendars]=useState<string[]>([]);
   useEffect(()=>{try{const stored=JSON.parse(localStorage.getItem("lifemap-hidden-calendars")||"[]");if(Array.isArray(stored))setHiddenCalendars(stored.filter((id)=>typeof id==="string"));}catch{}},[]);
   function toggleCalendar(id:string){
@@ -1671,6 +1672,13 @@ export default function Planner() {
     }
   };
   const rescheduleImported=async(event:CalendarEvent,details:EventSchedule)=>{
+    if(event.start===details.start && event.end===details.end && event.allDay===details.allDay)return;
+    if(event.seriesId || hasMatchingCalendarTitle(state.events,event)){
+      setCalendarDeleteOnly(false);
+      setCalendarScheduleDraft({id:event.id,schedule:details});
+      setCalendarEventEdit(event);
+      return;
+    }
     try {
       await api("/api/calendar-edit",{action:"event",id:event.connectionId,eventId:event.id,details});
       setState(current=>({...current,events:current.events.map(item=>item.id===event.id?{...item,...details}:item)}));
@@ -3279,7 +3287,10 @@ export default function Planner() {
         onDelete={async()=>setZones((await api("/api/zones",{action:"delete",id:zoneEdit.id})).zones)}/>}
       {calendarSettings && <CalendarOptions key={calendarSettings.id} connection={calendarSettings}
         onRefresh={async()=>{await Promise.all([load(),refreshNative()]);}} onClose={()=>setCalendarSettingsId(null)}/>}
-      {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly} matchingTitle={hasMatchingCalendarTitle(state.events, calendarEventEdit)} connection={state.connections.find((c)=>c.id===calendarEventEdit.connectionId)} onRefresh={async()=>{await load();setSelectedIds([]);setPicked(null);}} onClose={()=>{setCalendarEventEdit(null);setCalendarDeleteOnly(false);}}/>}
+      {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}:${calendarScheduleDraft?.id ?? ""}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly}
+        pendingSchedule={calendarScheduleDraft?.id===calendarEventEdit.id?calendarScheduleDraft.schedule:undefined}
+        matchingTitle={hasMatchingCalendarTitle(state.events, calendarEventEdit)} connection={state.connections.find((c)=>c.id===calendarEventEdit.connectionId)}
+        onRefresh={async()=>{await load();setSelectedIds([]);setPicked(null);}} onClose={()=>{setCalendarEventEdit(null);setCalendarDeleteOnly(false);setCalendarScheduleDraft(null);}}/>}
       {settings && (
         <Settings
           state={state}

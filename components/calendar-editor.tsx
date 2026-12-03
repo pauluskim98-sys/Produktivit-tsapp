@@ -7,7 +7,7 @@ import { useDialog } from "./use-dialog";
 import { typeTitle } from "./type-title";
 import CalendarGroups, { type EventType } from "./calendar-groups";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
-import { readEventDetails } from "@/lib/calendar/event-edit";
+import { readEventDetails, type EventSchedule } from "@/lib/calendar/event-edit";
 
 async function request(body:unknown) {
   const r=await fetch("/api/calendar-edit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -46,21 +46,22 @@ export function CalendarOptions({connection,onRefresh,onClose}:{connection:Pick<
   return <details className="calendar-options" onToggle={(event)=>setOpen(event.currentTarget.open)}><summary>Kalender bearbeiten</summary>{open && fields}</details>;
 }
 
-export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchingTitle=false}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchingTitle?:boolean}) {
+export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchingTitle=false,pendingSchedule}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchingTitle?:boolean;pendingSchedule?:EventSchedule}) {
   const originalColor=event.color||connection?.color||"#557caa";
   const [title,setTitle]=useState(event.title), [color,setColor]=useState(originalColor), [deleting,setDeleting]=useState(deleteOnly), [busy,setBusy]=useState(false), [error,setError]=useState("");
-  const [confirming,setConfirming]=useState(false), [scope,setScope]=useState<"event"|"series">("event");
+  const [confirming,setConfirming]=useState(!!pendingSchedule), [scope,setScope]=useState<"event"|"series"|"title">("event");
   const [deleteScope,setDeleteScope]=useState<"event"|"series"|"title">("event");
   const relatedScope=event.seriesId?"series":matchingTitle?"title":null;
   const dateTime=(stamp:string)=>{
     const date=new Date(stamp);
     return `${dateKey(date)}T${String(date.getHours()).padStart(2,"0")}:${String(date.getMinutes()).padStart(2,"0")}`;
   };
-  const originalStart=event.allDay?event.start:dateTime(event.start);
-  const originalEnd=event.allDay?dateKey(addDays(parseDate(event.end),-1)):dateTime(event.end);
-  const [start,setStart]=useState(originalStart),[end,setEnd]=useState(originalEnd),[allDay,setAllDay]=useState(event.allDay);
+  const editableStart=(value:EventSchedule)=>value.allDay?value.start:dateTime(value.start);
+  const editableEnd=(value:EventSchedule)=>value.allDay?dateKey(addDays(parseDate(value.end),-1)):dateTime(value.end);
+  const initial=pendingSchedule ?? event;
+  const [start,setStart]=useState(editableStart(initial)),[end,setEnd]=useState(editableEnd(initial)),[allDay,setAllDay]=useState(initial.allDay);
   const [description,setDescription]=useState(event.description),[location,setLocation]=useState(event.location);
-  const changedTime=originalStart!==start || originalEnd!==end || event.allDay!==allDay;
+  const changedTime=editableStart(event)!==start || editableEnd(event)!==end || event.allDay!==allDay;
   const changedDetails=changedTime || description!==event.description || location!==event.location;
   const changedTitle=title.trim()!==event.title;
   const changedColor=color!==originalColor;
@@ -74,7 +75,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
         ...(changedTime?{allDay,start:allDay?start:new Date(start).toISOString(),
           end:allDay?dateKey(addDays(parseDate(end),1)):new Date(end).toISOString()}:{}),
       });
-      await request({action:!hidden && target==="series"?"edit-series":"event",id:event.connectionId,eventId:event.id,
+      await request({action:!hidden && target!=="event"?"edit-series":"event",id:event.connectionId,eventId:event.id,
         title:!hidden && changedTitle?title:undefined,color:!hidden && changedColor?color:undefined,scope:target,hidden,details});
       await onRefresh();onClose();
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -83,12 +84,12 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
     if(busy)return;
     if(!title.trim()){setError("Bitte einen Titel eingeben.");return;}
     setError("");
-    if(event.seriesId && (changedTitle || changedColor)){setScope("event");setConfirming(true);return;}
-    if(changedDetails || changedTitle || changedColor)void apply(false);
-    else onClose();
+    if(!changedDetails && !changedTitle && !changedColor){onClose();return;}
+    if(relatedScope){setScope("event");setConfirming(true);return;}
+    void apply(false);
   }
   const dismiss=()=>{if(!busy){if(confirming)setConfirming(false);else onClose();}};
-  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget && !busy)onClose();}}><section className="modal calendar-event-editor" role="dialog" aria-modal="true" aria-label="Importierten Termin bearbeiten" tabIndex={-1} data-initial-focus={deleting?undefined:true} data-type-title="event" onKeyDown={(e)=>{
+  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget && !busy)onClose();}}><section className="modal calendar-event-editor" role="dialog" aria-modal="true" aria-label="Importierten Termin bearbeiten" tabIndex={-1} data-initial-focus={deleting || confirming?undefined:true} data-type-title="event" onKeyDown={(e)=>{
     if(!deleting && !confirming && typeTitle(e,setTitle))return;
     if(e.target===e.currentTarget && e.key==="Enter" && !e.repeat){e.preventDefault();e.currentTarget.querySelector("form")?.requestSubmit();}
     if(e.key==="Escape"){e.stopPropagation();dismiss();}
@@ -109,18 +110,18 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
       <label>Farbe <ColorSwatches name="calendar-editor-1" value={color} onChange={(e)=>setColor(e.target.value)} /></label>
       <button disabled={busy}>Speichern</button><button type="button" disabled={busy} onClick={()=>{setDeleteScope("event");setDeleting(true);}}>Aus Lifemap entfernen</button>
     </form>}
-    {confirming && <form className="calendar-event-choices" onSubmit={event=>{event.preventDefault();void apply(false,scope);}}>
+    {confirming && relatedScope && <form className="calendar-event-choices" onSubmit={event=>{event.preventDefault();void apply(false,scope);}}>
       <fieldset disabled={busy}>
-        <legend>{changedTitle && changedColor?"Titel und Farbe übernehmen für":changedTitle?"Neuen Titel übernehmen für":"Farbe übernehmen für"}</legend>
-        {(["event","series"] as const).map(option=><label key={option}>
+        <legend>{changedDetails?"Änderungen übernehmen für":changedTitle && changedColor?"Titel und Farbe übernehmen für":changedTitle?"Neuen Titel übernehmen für":"Farbe übernehmen für"}</legend>
+        {(["event",relatedScope] as const).map(option=><label key={option}>
           <input type="radio" name="calendar-edit-scope" value={option} checked={scope===option} autoFocus={option==="event"}
             onChange={()=>setScope(option)} onKeyDown={event=>{
               if(event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.form?.requestSubmit();}
             }}/>
-          <span>{option==="event"?"Nur diesen Termin":"Alle Termine dieser Serie"}</span>
+          <span>{option==="event"?"Nur diesen Termin":option==="series"?"Alle Termine dieser Serie":"Alle Termine mit diesem ursprünglichen Titel in diesem Kalender"}</span>
         </label>)}
       </fieldset>
-      {changedDetails && <p>Datum, Uhrzeit, Ort und Beschreibung ändern sich nur bei diesem Termin.</p>}
+      {relatedScope==="title" && <p>Der Import enthält gleichnamige Einträge ohne Serienangabe.</p>}
       <button type="submit" disabled={busy}>Speichern</button>
       <button type="button" disabled={busy} onClick={()=>setConfirming(false)}>Zurück</button>
     </form>}
