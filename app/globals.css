@@ -7681,14 +7681,15 @@ button[hidden] {
 .calendar-options label,.calendar-event-editor label { display:grid; gap:3px; font-size:.85rem; }
 .calendar-options input[type=color],.calendar-event-editor input[type=color] { width:36px; height:30px; padding:2px; }
 .calendar-rule-row { align-items:center; justify-content:space-between; }
-.calendar-delete-choices { padding-top:8px; border-top:1px solid var(--line); }
-.calendar-delete-choices fieldset { flex-basis:100%; border:0; padding:0; margin:0; }
-.calendar-delete-choices legend { margin-bottom:5px; }
-.calendar-delete-choices fieldset label { display:flex; align-items:center; gap:8px; padding:6px 3px; cursor:pointer; }
-.calendar-delete-choices input[type=radio] { appearance:none; display:grid; place-content:center; width:16px; height:16px; margin:0; border:1px solid var(--muted); border-radius:4px; cursor:pointer; }
-.calendar-delete-choices input[type=radio]:checked { background:var(--green); border-color:var(--green); color:var(--surface); }
-.calendar-delete-choices input[type=radio]:checked::before { content:"✓"; font-size:12px; }
-.calendar-delete-choices input[type=radio]:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.calendar-event-choices { padding-top:8px; border-top:1px solid var(--line); }
+.calendar-event-choices fieldset { flex-basis:100%; border:0; padding:0; margin:0; }
+.calendar-event-choices legend { margin-bottom:5px; font-weight:650; }
+.calendar-event-choices p { flex-basis:100%; margin:0; font-size:.85rem; color:var(--muted); }
+.calendar-event-choices fieldset label { display:flex; align-items:center; gap:8px; padding:6px 3px; cursor:pointer; }
+.calendar-event-choices input[type=radio] { appearance:none; display:grid; place-content:center; width:16px; height:16px; margin:0; border:1px solid var(--muted); border-radius:4px; cursor:pointer; }
+.calendar-event-choices input[type=radio]:checked { background:var(--green); border-color:var(--green); color:var(--surface); }
+.calendar-event-choices input[type=radio]:checked::before { content:"✓"; font-size:12px; }
+.calendar-event-choices input[type=radio]:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
 .untimed-calendar-stack { position:absolute; z-index:3; display:flex; flex-direction:column; gap:2px; overflow:auto; }
 .untimed-calendar-stack .period-task-row { flex:none; min-height:20px; padding-block:1px; }
 .note-checklist:has(.note-period-arrows) { position:relative; padding-inline:38px; }
@@ -8259,21 +8260,12 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .calendar-workspace-link::before {content:""; width:5px; height:5px; border-radius:50%; background:var(--view-accent);}
 .calendar-workspace-link:is(:hover,[aria-pressed="true"]) {background:color-mix(in srgb,var(--view-accent) 27%,var(--surface));}
 .journal-layer .notebook-journal {
-  background:color-mix(in srgb,var(--surface) 91%,#d7ad7b);
-  border-color:color-mix(in srgb,var(--line) 62%,#bb9369);
-  box-shadow:0 16px 48px #422d2538, inset 4px 0 #aa795642;
+  background:var(--surface);
+  border-color:var(--line);
+  box-shadow:0 16px 48px color-mix(in srgb,var(--ink) 13%,transparent);
 }
-.journal-header h2 {font-family:Georgia,serif; letter-spacing:-.02em; font-size:23px;}
-.journal-page {background:color-mix(in srgb,var(--surface) 96%,#f8d28e); border-radius:4px 8px 8px 4px;}
+.journal-page {background:var(--surface); border-radius:10px;}
 .journal-writing {cursor:text; min-height:clamp(240px,44dvh,520px);}
-.journal-writing .note-checklist {
-  min-height:clamp(240px,44dvh,520px); padding:12px 15px 15px 22px;
-  background:
-    linear-gradient(to right,transparent 14px,#aa605932 14px,#aa605932 15px,transparent 15px),
-    repeating-linear-gradient(transparent 0 27px,color-mix(in srgb,var(--line) 65%,transparent) 27px 28px),
-    var(--surface);
-}
-.journal-writing .notebook-title {font-family:Georgia,serif; font-size:22px; padding:0 0 5px; background:transparent;}
 .journal-stickers > button,.journal-sticker > button:first-child {
   border-radius:3px 8px 8px 3px; border-left:3px solid color-mix(in srgb,currentColor 22%,transparent);
   box-shadow:0 1px 3px #231b1812; text-align:left;
@@ -8286,14 +8278,11 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .journal-header {user-select:none;}
 .journal-header h2 {font-family:inherit; font-size:21px; font-weight:720; letter-spacing:-.035em;}
 .journal-writing .note-checklist {
-  border:1px solid color-mix(in srgb,var(--line) 78%,#c79965);
+  min-height:clamp(240px,44dvh,520px);
+  border:1px solid var(--line);
   border-radius:9px; padding:16px 19px;
-  background:
-    repeating-linear-gradient(transparent 0 30px,color-mix(in srgb,var(--line) 50%,transparent) 30px 31px),
-    color-mix(in srgb,var(--surface) 98%,#f6d4a4);
-  background-position:0 12px,0 0;
 }
-.journal-writing .notebook-title {font:inherit; font-size:22px; font-weight:740; letter-spacing:-.025em;}
+.journal-writing .notebook-title {font:inherit; font-size:21px; font-weight:700; letter-spacing:-.025em; background:transparent;}
 .journal-writing .rich-note-field {line-height:1.65;}
 .calendar-bottom-notes .notebook-journal-slot {grid-area:editor; align-self:stretch; min-width:0; min-height:0; overflow:auto;}
 .journal-inline {min-height:0; min-width:0;}
@@ -8316,14 +8305,13 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .creation-preview[data-pending="true"] {border-style:solid;}
 .journal-writing {
   --journal-rule-step:28px;
-  --journal-paper:color-mix(in srgb,var(--surface) 86%,#ffedcb);
-  --journal-rule:color-mix(in srgb,#9a875e 16%,transparent);
+  --journal-paper:color-mix(in srgb,var(--surface) 97%,var(--ink));
+  --journal-rule:color-mix(in srgb,var(--ink) 6%,transparent);
 }
-:root[data-theme="dark"] .journal-writing {--journal-paper:color-mix(in srgb,var(--surface) 90%,#b48743);}
 .journal-writing[data-journal-day-swipe] {touch-action:pan-y;}
 .journal-writing .note-checklist {
-  border-color:color-mix(in srgb,var(--journal-rule) 72%,var(--line));
-  background:linear-gradient(155deg,color-mix(in srgb,var(--surface) 44%,var(--journal-paper)),var(--journal-paper) 72%);
+  border-color:color-mix(in srgb,var(--ink) 9%,transparent);
+  background:var(--journal-paper);
 }
 .journal-writing .note-text-column {
   background:repeating-linear-gradient(transparent 0 calc(var(--journal-rule-step) - 1px),var(--journal-rule) 0 var(--journal-rule-step));

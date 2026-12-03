@@ -25,6 +25,9 @@ function setRule(id:string,kind:string,key:string,value:unknown) {
   const details=row.details?JSON.stringify(readEventDetails(JSON.parse(row.details))):"";
   db.prepare("INSERT INTO CalendarRule(connectionId,kind,key,label,title,color,hidden,details) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(connectionId,kind,key) DO UPDATE SET label=excluded.label,title=excluded.title,color=excluded.color,hidden=excluded.hidden,details=excluded.details").run(id,kind,key,row.label,row.title,row.color,row.hidden,details);
 }
+function mergeDetails(previous:string|undefined,patch:ReturnType<typeof readEventDetails>) {
+  return Object.keys(patch).length?JSON.stringify({...JSON.parse(previous || "{}"),...patch}):previous;
+}
 export const GET=accountRoute(async(request)=>{
   const id=new URL(request.url).searchParams.get("id")||"";
   if(id==="lifemap")return Response.json(nativeCalendarData());
@@ -52,12 +55,15 @@ export const POST=accountRoute(async(request)=>{
           setConnection(name,shade);
         }else{
           const kind=text(change.kind,12),keys=change.keys;
-          if(!kinds.includes(kind) || !Array.isArray(keys) || keys.length>500 ||
+          const seriesEdit=kind==="series-edit";
+          if((!seriesEdit && !kinds.includes(kind)) || !Array.isArray(keys) || keys.length>(seriesEdit?2000:500) ||
+            (seriesEdit && (!keys.length || keys.some((key)=>typeof key!=="string" || !/^[a-f0-9]{64}$/.test(key)))) ||
             !keys.every((key)=>typeof key==="string" && key.length>=1 && key.length<=240))throw new Error("Ungültige Kalenderregeln.");
-          const current=keys.map((key)=>rule(id,kind,key));
+          const ruleKind=(index:number)=>seriesEdit?(index===0?"series":"event"):kind;
+          const current=keys.map((key,index)=>rule(id,ruleKind(index),key));
           const values=historyValues(change,redo,current);
           if(!Array.isArray(values) || values.length!==keys.length)throw new Error("Ungültige Kalenderregeln.");
-          keys.forEach((key,index)=>setRule(id,kind,key,values[index]));
+          keys.forEach((key,index)=>setRule(id,ruleKind(index),key,values[index]));
         }
         return Response.json({ok:true});
       }
@@ -78,6 +84,35 @@ export const POST=accountRoute(async(request)=>{
         if(count+before.filter((item)=>item===null).length>2000)throw new Error("Dieser Kalender hat bereits zu viele lokale Regeln.");
         keys.forEach((key)=>setRule(id,kind,key,{label,title:"",color:shade,hidden:0}));
         return mutationResponse({ok:true},{id,kind,keys,before,after:keys.map((key)=>rule(id,kind,key))});
+      }
+      if(body.action==="edit-series"){
+        const eventId=text(body.eventId,120);
+        const event=db.prepare("SELECT title,seriesId FROM CalendarEvent WHERE id=? AND connectionId=?").get(eventId,id);
+        if(!event?.seriesId)throw new Error("Dieser Termin gehört zu keiner Serie.");
+        const seriesId=String(event.seriesId);
+        const title=text(body.title,300),shade=color(body.color);
+        if(!title && !shade)throw new Error("Bitte Titel oder Farbe wählen.");
+        const patch=readEventDetails(body.details);
+        const occurrenceKeys=db.prepare(`SELECT e.id FROM CalendarEvent e JOIN CalendarRule r
+          ON r.connectionId=e.connectionId AND r.kind='event' AND r.key=e.id
+          WHERE e.connectionId=? AND e.seriesId=? AND ((?<>'' AND r.title<>'') OR (?<>'' AND r.color<>''))`)
+          .all(id,seriesId,title,shade).map(row=>String(row.id));
+        if(Object.keys(patch).length && !occurrenceKeys.includes(eventId))occurrenceKeys.push(eventId);
+        const keys=[seriesId,...occurrenceKeys];
+        const ruleKind=(index:number)=>index===0?"series":"event";
+        const before=keys.map((key,index)=>rule(id,ruleKind(index),key));
+        const count=Number(db.prepare("SELECT COUNT(*) AS n FROM CalendarRule WHERE connectionId=?").get(id)?.n);
+        if(count+before.filter(row=>!row).length>2000)throw new Error("Dieser Kalender hat bereits zu viele lokale Regeln.");
+        keys.forEach((key,index)=>{
+          const previous=before[index];
+          setRule(id,ruleKind(index),key,{
+            label:previous?.label ?? String(event.title),hidden:previous?.hidden ?? 0,
+            title:index===0?(title || previous?.title || ""):(title?"":previous?.title ?? ""),
+            color:index===0?(shade || previous?.color || ""):(shade?"":previous?.color ?? ""),
+            details:key===eventId?mergeDetails(previous?.details,patch):previous?.details,
+          });
+        });
+        return mutationResponse({ok:true},{id,kind:"series-edit",keys,before,after:keys.map((key,index)=>rule(id,ruleKind(index),key))});
       }
       let kind:string,key:string,label:string,title="",shade="",hidden=0;
       if(["remove","restore","deletion-history"].includes(body.action)){
@@ -103,16 +138,18 @@ export const POST=accountRoute(async(request)=>{
         kind=body.scope==="series"?"series":body.scope==="title"?"title":"event";
         key=kind==="series"?String(event.seriesId):kind==="title"?eventTitleKey(String(event.title)):String(event.id);
         label=String(event.title);
-        if(!key)throw new Error("Bitte den Kalender aktualisieren, damit die Serie erkannt wird.");
+        if(!key || (kind==="series" && !event.seriesId))throw new Error("Bitte den Kalender aktualisieren, damit die Serie erkannt wird.");
         if(kind==="title" && (!hidden || event.seriesId || key.length>240))throw new Error("Diese Termine können nicht nach Titel entfernt werden.");
         if(!hidden){title=text(body.title,300);shade=color(body.color);}
       }else throw new Error("Unbekannte Kalenderänderung.");
       const before=rule(id,kind,key);
       if(!before && Number(db.prepare("SELECT COUNT(*) AS n FROM CalendarRule WHERE connectionId=?").get(id)?.n)>=2000)throw new Error("Dieser Kalender hat bereits zu viele lokale Regeln.");
       const patch=kind==="event" && !hidden ? readEventDetails(body.details) : {};
-      const details=Object.keys(patch).length ? JSON.stringify({...JSON.parse(before?.details || "{}"),...patch}) : before?.details;
-      const scheduleOnly=body.action==="event" && body.details!==undefined && body.title===undefined;
-      setRule(id,kind,key,{label,title:hidden||scheduleOnly?(before?.title ?? ""):title,color:hidden||scheduleOnly?(before?.color ?? ""):shade,hidden,details});
+      const details=mergeDetails(before?.details,patch);
+      setRule(id,kind,key,{label,
+        title:hidden || (body.action==="event" && body.title===undefined)?before?.title ?? "":title,
+        color:hidden || (body.action==="event" && body.color===undefined)?before?.color ?? "":shade,
+        hidden,details});
       return mutationResponse({ok:true,...(hidden && !before?.hidden?{deletedRule:{id,kind,key}}:{})},
         {id,kind,keys:[key],before:[before],after:[rule(id,kind,key)]});
     });

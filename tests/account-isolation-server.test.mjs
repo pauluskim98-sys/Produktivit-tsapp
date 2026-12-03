@@ -103,5 +103,39 @@ test("two authenticated accounts cannot read each other's tasks, notes or upload
     assert.equal(updated.location,"Testort");
     assert.equal((await alice("/api/calendar-edit",{action:"history-change",change:historyChange,redo:false})).status,200);
     assert.equal((await (await alice("/api/state")).json()).events[0].end,original.end);
+
+    const recurring=(uid,rule)=>["BEGIN:VEVENT",`UID:${uid}`,`DTSTART:${eventDate}T110000Z`,
+      `DTEND:${eventDate}T120000Z`,...(rule?["RRULE:FREQ=DAILY;COUNT=3"]:[]),"SUMMARY:Training","END:VEVENT"];
+    const seriesContent=["BEGIN:VCALENDAR","VERSION:2.0",...recurring("training-series",true),
+      ...recurring("training-once",false),"END:VCALENDAR"].join("\r\n");
+    const imported=await alice("/api/calendar",{action:"connect",name:"Serie und Einzeltermin",content:seriesContent});
+    assert.equal(imported.status,200);
+    const allEvents=async()=>(await (await alice("/api/state")).json()).events;
+    const candidates=(await allEvents()).filter(event=>event.title==="Training");
+    const [firstOccurrence,secondOccurrence,thirdOccurrence]=candidates.filter(event=>event.seriesId).sort((a,b)=>a.start.localeCompare(b.start));
+    const once=candidates.find(event=>!event.seriesId);
+    assert.ok(firstOccurrence && secondOccurrence && thirdOccurrence && once);
+    const changeEvent=(event,action,patch)=>alice("/api/calendar-edit",{action,id:event.connectionId,eventId:event.id,...patch});
+    assert.equal((await changeEvent(once,"edit-series",{title:"Ungültig"})).status,400);
+    assert.equal((await changeEvent(firstOccurrence,"event",{title:"Training einzeln",color:"#998877",details:{location:"Halle"}})).status,200);
+    const afterSingle=await allEvents();
+    assert.equal(afterSingle.find(event=>event.id===firstOccurrence.id).title,"Training einzeln");
+    assert.equal(afterSingle.find(event=>event.id===secondOccurrence.id).title,"Training");
+    const renamed=await changeEvent(secondOccurrence,"edit-series",{title:"Lauftraining",details:{location:"Park"}});
+    assert.equal(renamed.status,200);
+    const {historyChange:seriesChange}=await renamed.json();
+    assert.equal((await alice("/api/calendar",{action:"sync",id:firstOccurrence.connectionId})).status,200);
+    const afterSeries=await allEvents();
+    assert.ok([firstOccurrence,secondOccurrence,thirdOccurrence].every(({id})=>afterSeries.find(event=>event.id===id).title==="Lauftraining"));
+    assert.equal(afterSeries.find(event=>event.id===once.id).title,"Training");
+    assert.equal(afterSeries.find(event=>event.id===firstOccurrence.id).location,"Halle");
+    assert.equal(afterSeries.find(event=>event.id===firstOccurrence.id).color,"#998877");
+    assert.equal(afterSeries.find(event=>event.id===secondOccurrence.id).location,"Park");
+    assert.equal(afterSeries.find(event=>event.id===thirdOccurrence.id).location,"");
+    assert.equal((await alice("/api/calendar-edit",{action:"history-change",change:seriesChange,redo:false})).status,200);
+    const undone=await allEvents();
+    assert.equal(undone.find(event=>event.id===firstOccurrence.id).title,"Training einzeln");
+    assert.equal(undone.find(event=>event.id===secondOccurrence.id).title,"Training");
+    assert.equal(undone.find(event=>event.id===secondOccurrence.id).location,"");
   } finally { child.kill(); }
 });
