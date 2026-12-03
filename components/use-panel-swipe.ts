@@ -10,6 +10,7 @@ type Options = {
   openDetail: () => void;
   openPlan?: () => void;
   stepNotes?: (direction:number)=>void;
+  stepJournal?: (direction:number)=>void;
   storageOpen?: boolean;
   setStorage?: (open: boolean) => void;
 };
@@ -24,7 +25,7 @@ export function usePanelSwipe(options: Options) {
       steps = 0,
       peak = 0;
     let inPanel = false;
-    let inNotes = false;
+    let noteTarget: "journal" | "notes" | null = null;
     let edge: "left" | "right" | "bottom" | null = null;
     let origin: { x: number; y: number } | null = null;
     let settleTimer: ReturnType<typeof setTimeout>;
@@ -34,12 +35,20 @@ export function usePanelSwipe(options: Options) {
           '.sidebar,.resource-drawer,.detail-backdrop,.modal-backdrop,.compact-detail,[role="dialog"],[role="menu"]',
         ),
       );
+    const noteSurface = (node: Element) => {
+      if (!node.closest(".calendar-bottom-notes")) return null;
+      if (current.current.stepJournal && node.closest("[data-journal-day-swipe]") &&
+          !node.closest(".journal-date-grid,.journal-mood-picker")) return "journal";
+      if (current.current.stepNotes && node.closest(".notebook-column-scroll")) return "notes";
+      return null;
+    };
     const finish = (offset: number, impulse: number) => {
       const distance = Math.abs(offset);
-      if (inNotes) {
+      if (noteTarget) {
         if (!steps && distance >= 36) {
           steps=1;
-          current.current.stepNotes?.(offset<0?1:-1);
+          const step = noteTarget === "journal" ? current.current.stepJournal : current.current.stepNotes;
+          step?.(offset<0?1:-1);
         }
       } else if (!inPanel) {
         const target = distance >= 720 && impulse >= 195 ? 3
@@ -63,11 +72,12 @@ export function usePanelSwipe(options: Options) {
       // by the pointer's current position, independently of keyboard focus.
       const node =
         document.elementFromPoint(event.clientX, event.clientY) || event.target;
+      const overNotes = node instanceof Element ? noteSurface(node) : null;
       if (
         !(node instanceof Element) ||
         !node.closest(".app-shell") ||
         node.closest(".weather-hours") ||
-        (node.closest(".calendar-bottom-notes") && (!current.current.stepNotes || !node.closest(".notebook-column-scroll"))) ||
+        (node.closest(".calendar-bottom-notes") && !overNotes) ||
         event.ctrlKey ||
         event.buttons ||
         current.current.blocked ||
@@ -77,18 +87,17 @@ export function usePanelSwipe(options: Options) {
         return;
       event.preventDefault();
       const now = performance.now();
-      const overNotes=!!current.current.stepNotes && !!node.closest(".calendar-bottom-notes .notebook-column-scroll");
       if (
         !lastWheel ||
         inPanel !== isPanel(node) ||
-        inNotes !== overNotes ||
+        noteTarget !== overNotes ||
         now - lastWheel > 145
       ) {
         amount = 0;
         steps = 0;
         peak = 0;
         inPanel = isPanel(node);
-        inNotes = overNotes;
+        noteTarget = overNotes;
       }
       lastWheel = now;
       const delta = -event.deltaX *
@@ -117,19 +126,18 @@ export function usePanelSwipe(options: Options) {
     const start = (event: TouchEvent) => {
       if (event.touches.length !== 1 || current.current.blocked) return;
       const node = event.target;
-      const overNotes=node instanceof Element && !!current.current.stepNotes &&
-        !!node.closest(".calendar-bottom-notes .notebook-column-scroll");
+      const overNotes = node instanceof Element ? noteSurface(node) : null;
       if (
         !(node instanceof Element) ||
         !node.closest(".app-shell") ||
-        (node.closest(".calendar-bottom-notes") && (!current.current.stepNotes || !node.closest(".notebook-column-scroll"))) ||
+        (node.closest(".calendar-bottom-notes") && !overNotes) ||
         (!overNotes && node.closest(
           "input,textarea,select,[contenteditable],.timed-task,.task-card,.overview-task,.weather-hours",
         ))
       )
         return;
       inPanel = isPanel(node);
-      inNotes = overNotes;
+      noteTarget = overNotes;
       steps = 0;
       origin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
     };

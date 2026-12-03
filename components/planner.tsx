@@ -2301,6 +2301,7 @@ export default function Planner() {
 
   usePanelSwipe({
     navigate,
+    stepJournal: direction=>setNotebookJournalDate(current=>dateKey(addDays(parseDate(current ?? anchor),direction))),
     stepNotes:activeNotebookPeriod && !notebookMap ? direction=>{
       const now=performance.now();
       if(now-notebookSwipeAt.current<650)return;

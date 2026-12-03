@@ -28,8 +28,9 @@ function setup(storage = false) {
     closest(selector) {
       if (selector === ".weather-hours") return this.weather ? this : null;
       if (selector === ".calendar-bottom-notes") return this.notes ? this : null;
-      if (selector === ".notebook-column-scroll" || selector === ".calendar-bottom-notes .notebook-column-scroll")
-        return this.notes && this.notes !== "footer" ? this : null;
+      if (selector === ".notebook-column-scroll") return this.notes === true ? this : null;
+      if (selector === "[data-journal-day-swipe]") return this.notes === "journal" ? this : null;
+      if (selector === ".journal-date-grid,.journal-mood-picker") return null;
       if (selector === ".timeline-scroll,.calendar-overview-large") return this.panel ? null : this;
       return selector === ".app-shell" ? this : this.panel ? this : null;
     }
@@ -94,6 +95,7 @@ function setup(storage = false) {
     openDetail: () => actions.push("detail"),
     navigate: (dir) => actions.push(["calendar", dir]),
     stepNotes: (dir) => actions.push(["notes", dir]),
+    stepJournal: (dir) => actions.push(["journal", dir]),
   });
   return {
     actions,
@@ -113,6 +115,14 @@ function setup(storage = false) {
         ctrlKey: false,
         preventDefault() {},
       });
+    },
+    touch(dx, dy) {
+      handlers.touchstart({target:hovered,touches:[{clientX:600,clientY:400}]});
+      const end={clientX:600+dx,clientY:400+dy};
+      let prevented=false;
+      handlers.touchmove({touches:[end],preventDefault(){prevented=true;}});
+      handlers.touchend({changedTouches:[end]});
+      return prevented;
     },
     vertical(dy, focused=true) {
       hovered = new Element();
@@ -259,6 +269,19 @@ test("swiping in the notepad steps once without navigating the calendar",()=>{
   s.next();
   s.wheel(-60);
   assert.deepEqual(s.actions,[["notes",1],["notes",-1]]);
+});
+test("the embedded diary steps one day per swipe while vertical scrolling remains native",()=>{
+  const s=setup();
+  s.hover(false,false,"journal");
+  s.wheel(45);
+  s.wheel(420);
+  assert.deepEqual(s.actions,[["journal",1]]);
+  s.settle();
+  s.wheel(-65);
+  assert.equal(s.touch(-87,10),true);
+  assert.equal(s.touch(78,6),true);
+  assert.equal(s.touch(12,82),false);
+  assert.deepEqual(s.actions,[["journal",1],["journal",-1],["journal",1],["journal",-1]]);
 });
 test("only an energetic horizontal swipe can advance up to three periods", () => {
   const gentle=setup();

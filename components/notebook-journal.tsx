@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
@@ -25,9 +26,9 @@ const dateLabel = (date:string) => parseDate(date).toLocaleDateString("de-DE");
 const stickerDragType="application/x-lifemap-journal-sticker";
 const isBuiltIn=(field:JournalField)=>builtInJournalStickers.some(sticker=>sticker.id===field.id);
 
-function JournalEditor({value,date,preferences,save,dateControls,mood,sections}: {
+function JournalEditor({value,date,preferences,save,dateControls,mood,sections,swipeDays}: {
   value:string;date:string;preferences:NotePreferences;dateControls:ReactNode;save:(text:string)=>Promise<void>;
-  mood:ReactNode;sections:ReactNode;
+  mood:ReactNode;sections:ReactNode;swipeDays:boolean;
 }) {
   const headedValue=useMemo(()=>{
     const [first,...rest]=readNoteLines(value);
@@ -40,7 +41,7 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections}:
     ]);
   },[value]);
   const {text,setText,flush,error}=useAutosaveText(headedValue,save,`lifemap-journal-draft:${date}`);
-  return <div className="journal-writing" onClick={event=>{
+  return <div className="journal-writing" data-journal-day-swipe={swipeDays || undefined} onClick={event=>{
     const target=event.target as Element;
     if(target.closest("input,textarea,button,a,[contenteditable],[role=menu]"))return;
     const title=event.currentTarget.querySelector<HTMLInputElement>(".notebook-title");
@@ -102,11 +103,26 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
     if(notes[freeKey])await onSave(freeKey,"");
   },`lifemap-${sectionKey}-draft`);
   const [chosen,setChosen]=useState(false);
-  const [menu,setMenu]=useState(false);
+  const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
   const [prefixWidth,setPrefixWidth]=useState(0);
   const editor=useRef<HTMLTextAreaElement>(null);
   const prefix=useRef<HTMLButtonElement>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
+  const closeMenu=()=>{setMenu(null);editor.current?.focus({preventScroll:true});};
   const assigned=chosen || !!section.text || !!lessons.length;
+  useLayoutEffect(()=>{
+    const element=menuRef.current;
+    if(!menu || !element)return;
+    const {width,height}=element.getBoundingClientRect();
+    element.style.left=`${Math.max(4,Math.min(menu.x,innerWidth-width-4))}px`;
+    element.style.top=`${Math.max(4,Math.min(menu.y,innerHeight-height-4))}px`;
+    element.querySelector("button")?.focus({preventScroll:true});
+    const dismiss=(event:PointerEvent)=>{
+      if(event.target instanceof Node && !element.contains(event.target))setMenu(null);
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    return ()=>document.removeEventListener("pointerdown",dismiss,true);
+  },[menu]);
   useEffect(()=>{
     const element=prefix.current;
     if(!element)return;
@@ -120,18 +136,24 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
     data-assigned={assigned}
     onContextMenu={event=>{
       if(editor.current && editor.current.selectionStart!==editor.current.selectionEnd)return;
-      event.preventDefault();event.stopPropagation();setMenu(true);
-    }}
-    onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(false);}}>
+      event.preventDefault();event.stopPropagation();
+      const rect=event.currentTarget.getBoundingClientRect();
+      setMenu({x:event.clientX || rect.left,y:event.clientY || rect.bottom});
+    }}>
     <button ref={prefix} className="journal-section-prefix" type="button"
       title={field.title} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.focus()}>{field.title.replace(/[:\s]+$/,"")}:</button>
     <textarea ref={editor} rows={1} maxLength={10000} aria-label={field.title}
       style={{textIndent:assigned?`${prefixWidth}px`:undefined}}
       value={section.text} onFocus={()=>setChosen(true)} onChange={event=>section.setText(event.target.value)}
       onBlur={()=>{void section.flush();setChosen(false);}}/>
-    {menu && <div className="journal-section-menu" role="menu" onKeyDown={event=>{
-      if(event.key==="Escape"){event.stopPropagation();setMenu(false);}
-    }}><button type="button" role="menuitem" autoFocus onClick={()=>{setMenu(false);onRemove();}}>Abschnitt löschen</button></div>}
+    {menu && createPortal(<div ref={menuRef} className="journal-section-menu" onClick={event=>event.stopPropagation()}
+      onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(null);}}
+      onKeyDown={event=>{
+        if(event.key==="Escape"){event.stopPropagation();closeMenu();}
+      }}><div role="menu">
+        <button type="button" role="menuitem" onClick={()=>{setMenu(null);onRemove();}}><Trash2 size={14}/>Abschnitt löschen</button>
+        <button type="button" data-close hidden onClick={closeMenu}/>
+      </div></div>,document.body)}
     {lessons.map((text,index)=><p className="journal-day-lesson" key={index}>{text}</p>)}
     {section.error && <span role="alert">{section.error}</span>}
   </div>;
@@ -581,7 +603,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
               {onToggleCalendarMoods && <button className="secondary-button mood-main-calendar-toggle" type="button"
                 aria-pressed={calendarMoods} onClick={onToggleCalendarMoods}>Farben auch im Hauptkalender</button>}
           </> : <>
-            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences}
+            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences} swipeDays={embedded}
               dateControls={<>
                 <button className="journal-add-section" type="button" aria-label="Abschnitt hinzufügen" title="Abschnitt hinzufügen"
                   onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
