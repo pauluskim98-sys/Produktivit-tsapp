@@ -1,14 +1,14 @@
 import { accountRoute } from "@/lib/account-route";
 import { db, transaction, USER } from "@/lib/db";
 import { sameOrigin, errorResponse } from "@/lib/validation";
-import { applyCalendarRules, eventTitleKey, type CalendarRule } from "@/lib/calendar/overrides";
+import { applyCalendarRules, calendarWeekdayKey, eventTitleKey, readCalendarWeekdayKey, type CalendarRule } from "@/lib/calendar/overrides";
 import { historyValues, mutationResponse } from "@/lib/mutation-history";
 import { changeNativeCalendar, nativeCalendarData } from "@/lib/native-calendar";
 import type { CalendarEvent } from "@/lib/types";
 import { applyRecurringSchedule, readEventDetails, readRecurringDetails, recurringScheduleChange, type EventSchedule } from "@/lib/calendar/event-edit";
 
 export const dynamic="force-dynamic";
-const kinds=["event","series","title","group","group-title"];
+const kinds=["event","series","title","weekday","group","group-title"];
 function text(value:unknown,max:number) {return typeof value==="string"?value.trim().slice(0,max):"";}
 function color(value:unknown) {return typeof value==="string" && /^#[\da-f]{6}$/i.test(value)?value:"";}
 function rule(id:string,kind:string,key:string) {
@@ -23,12 +23,27 @@ function setRule(id:string,kind:string,key:string,value:unknown) {
   const row=value as {label:string;title:string;color:string;hidden:number;details?:string};
   if(!row || typeof row.label!=="string" || typeof row.title!=="string" ||
     (row.color!=="" && !color(row.color)) || ![0,1].includes(row.hidden))throw new Error("Ungültige Kalenderregel.");
-  const readDetails=kind==="series" || kind==="title"?readRecurringDetails:readEventDetails;
+  const readDetails=kind==="series" || kind==="title" || kind==="weekday"?readRecurringDetails:readEventDetails;
   const details=row.details?JSON.stringify(readDetails(JSON.parse(row.details))):"";
   db.prepare("INSERT INTO CalendarRule(connectionId,kind,key,label,title,color,hidden,details) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(connectionId,kind,key) DO UPDATE SET label=excluded.label,title=excluded.title,color=excluded.color,hidden=excluded.hidden,details=excluded.details").run(id,kind,key,row.label,row.title,row.color,row.hidden,details);
 }
 function mergeDetails(previous:string|undefined,patch:ReturnType<typeof readEventDetails>) {
   return Object.keys(patch).length?JSON.stringify({...JSON.parse(previous || "{}"),...patch}):previous;
+}
+function recurringMembers(event:CalendarEvent,kind:"title"|"series"|"weekday",zone:string) {
+  const reference=kind==="weekday"?calendarWeekdayKey(event,zone):null;
+  const key=kind==="weekday"?reference?.key:kind==="title"?eventTitleKey(event.title):event.seriesId;
+  if(!key || (kind!=="series" && event.seriesId) || (kind==="title" && key.length>240))
+    throw new Error("Diese Terminserie wurde nicht gefunden.");
+  const members=db.prepare(`SELECT e.*,r.key AS overrideKey FROM CalendarEvent e LEFT JOIN CalendarRule r
+    ON r.connectionId=e.connectionId AND r.kind='event' AND r.key=e.id WHERE e.connectionId=? AND e.seriesId=?`)
+    .all(event.connectionId,kind==="series"?key:"").map(row=>({...row,allDay:!!row.allDay} as CalendarEvent & {overrideKey?:string}))
+    .filter(row=>kind==="series" || (kind==="title"?eventTitleKey(row.title)===key:
+      eventTitleKey(row.title)===eventTitleKey(event.title) && calendarWeekdayKey(row,zone)?.key===key));
+  if((kind==="title" && members.length<2) ||
+     (kind==="weekday" && !members.some(row=>calendarWeekdayKey(row,zone)?.date!==reference?.date)))
+    throw new Error("Keine weiteren passenden Termine gefunden.");
+  return {key,members};
 }
 export const GET=accountRoute(async(request)=>{
   const id=new URL(request.url).searchParams.get("id")||"";
@@ -57,11 +72,13 @@ export const POST=accountRoute(async(request)=>{
           setConnection(name,shade);
         }else{
           const kind=text(change.kind,12),keys=change.keys;
-          const recurringKind=kind==="series-edit"?"series":kind==="title-edit"?"title":null;
+          const recurringKind=kind==="series-edit"?"series":kind==="title-edit"?"title":kind==="weekday-edit"?"weekday":null;
           if((!recurringKind && !kinds.includes(kind)) || !Array.isArray(keys) || keys.length>(recurringKind?2000:500) ||
             (recurringKind && (!keys.length || keys.some((key,index)=>(index>0 || recurringKind==="series") &&
               (typeof key!=="string" || !/^[a-f0-9]{64}$/.test(key))))) ||
-            !keys.every((key)=>typeof key==="string" && key.length>=1 && key.length<=240))throw new Error("Ungültige Kalenderregeln.");
+            !keys.every((key,index)=>typeof key==="string" && key.length>=1 &&
+              ((kind==="weekday" || (recurringKind==="weekday" && index===0))?key.length<=2048 && !!readCalendarWeekdayKey(key):key.length<=240)))
+            throw new Error("Ungültige Kalenderregeln.");
           const ruleKind=(index:number)=>recurringKind?(index===0?recurringKind:"event"):kind;
           const current=keys.map((key,index)=>rule(id,ruleKind(index),key));
           const values=historyValues(change,redo,current);
@@ -93,25 +110,20 @@ export const POST=accountRoute(async(request)=>{
         const row=db.prepare("SELECT * FROM CalendarEvent WHERE id=? AND connectionId=?").get(eventId,id);
         if(!row)throw new Error("Termin nicht gefunden.");
         const event={...row,allDay:!!row.allDay} as CalendarEvent;
-        const kind=body.scope==="title"?"title":"series";
-        const groupKey=kind==="title"?eventTitleKey(event.title):event.seriesId;
-        if(!groupKey || groupKey.length>240 || (kind==="title" && event.seriesId))throw new Error("Diese Terminserie wurde nicht gefunden.");
+        const kind=body.scope==="weekday"?"weekday":body.scope==="title"?"title":"series";
+        const {key:groupKey,members}=recurringMembers(event,kind,text(body.timeZone,80));
         const title=text(body.title,300),shade=color(body.color);
         const {start,end,allDay,location,description}=readEventDetails(body.details);
         const nextSchedule=start!==undefined?{start,end,allDay} as EventSchedule:undefined;
         if(!title && !shade && location===undefined && description===undefined && !nextSchedule)throw new Error("Keine Terminänderung angegeben.");
-        const members=db.prepare(`SELECT e.id,e.title,r.key AS overrideKey FROM CalendarEvent e LEFT JOIN CalendarRule r
-          ON r.connectionId=e.connectionId AND r.kind='event' AND r.key=e.id
-          WHERE e.connectionId=? AND e.seriesId=?`).all(id,kind==="series"?groupKey:"")
-          .filter(row=>kind==="series" || eventTitleKey(String(row.title))===groupKey);
-        if(kind==="title" && members.length<2)throw new Error("Keine weiteren Termine mit diesem Titel gefunden.");
         const previous=rule(id,kind,groupKey);
         if(!previous && Number(db.prepare("SELECT COUNT(*) AS n FROM CalendarRule WHERE connectionId=?").get(id)?.n)>=2000)
           throw new Error("Dieser Kalender hat bereits zu viele lokale Regeln.");
         const stored=readRecurringDetails(previous?.details?JSON.parse(previous.details):undefined);
-        const asRule=(key:string,type:"event"|"series"|"title",value:ReturnType<typeof rule>)=>
+        const asRule=(key:string,type:CalendarRule["kind"],value:ReturnType<typeof rule>)=>
           value?[{...value,kind:type,key,connectionId:id} satisfies CalendarRule]:[];
         const visible=nextSchedule?applyCalendarRules([event],[
+          ...((kind==="weekday")?asRule(eventTitleKey(event.title),"title",rule(id,"title",eventTitleKey(event.title))):[]),
           ...asRule(groupKey,kind,previous),...asRule(eventId,"event",rule(id,"event",eventId)),
         ])[0]:undefined;
         if(nextSchedule && !visible)throw new Error("Der Termin ist ausgeblendet.");
@@ -138,12 +150,12 @@ export const POST=accountRoute(async(request)=>{
           setRule(id,"event",key,{...ruleBefore,title:title?"":ruleBefore.title,color:shade?"":ruleBefore.color,
             details:Object.keys(details).length?JSON.stringify(details):undefined});
         }
-        return mutationResponse({ok:true},{id,kind:kind==="title"?"title-edit":"series-edit",keys,before,
+        return mutationResponse({ok:true},{id,kind:`${kind}-edit`,keys,before,
           after:keys.map((key,index)=>rule(id,index===0?kind:"event",key))});
       }
       let kind:string,key:string,label:string,title="",shade="",hidden=0;
       if(["remove","restore","deletion-history"].includes(body.action)){
-        kind=text(body.kind,12);key=text(body.key,240);
+        kind=text(body.kind,12);key=text(body.key,kind==="weekday"?2048:240);
         if(!kinds.includes(kind) || !key)throw new Error("Regel nicht gefunden.");
         const before=rule(id,kind,key);
         if(body.action==="deletion-history"){
@@ -159,11 +171,13 @@ export const POST=accountRoute(async(request)=>{
         kind="group";key=eventTitleKey(text(body.match,240));label=text(body.label,100);shade=color(body.color);
         if(!key || !label || !shade)throw new Error("Bitte Gruppe, Titelsuchtext und Farbe eingeben.");
       }else if(body.action==="event"){
-        const event=db.prepare("SELECT id,title,seriesId FROM CalendarEvent WHERE id=? AND connectionId=?").get(text(body.eventId,120),id);
+        const event=db.prepare("SELECT * FROM CalendarEvent WHERE id=? AND connectionId=?").get(text(body.eventId,120),id);
         if(!event)throw new Error("Termin nicht gefunden.");
         hidden=body.hidden===true?1:0;
-        kind=body.scope==="series"?"series":body.scope==="title"?"title":"event";
-        key=kind==="series"?String(event.seriesId):kind==="title"?eventTitleKey(String(event.title)):String(event.id);
+        kind=body.scope==="weekday"?"weekday":body.scope==="series"?"series":body.scope==="title"?"title":"event";
+        if(kind==="weekday" && !hidden)throw new Error("Ungültige Kalenderänderung.");
+        key=kind==="weekday"?recurringMembers({...event,allDay:!!event.allDay} as CalendarEvent,"weekday",text(body.timeZone,80)).key:
+          kind==="series"?String(event.seriesId):kind==="title"?eventTitleKey(String(event.title)):String(event.id);
         label=String(event.title);
         if(!key || (kind==="series" && !event.seriesId))throw new Error("Bitte den Kalender aktualisieren, damit die Serie erkannt wird.");
         if(kind==="title" && (!hidden || event.seriesId || key.length>240))throw new Error("Diese Termine können nicht nach Titel entfernt werden.");

@@ -20,7 +20,7 @@ import { RepeatPicker, RepeatDays, RepeatInterval, RepeatWeeks } from "./repeat-
 import type { CalendarZone } from "@/lib/calendar-zones";
 import { parseQuadrant } from "@/lib/eisenhower";
 import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
-import { hasMatchingCalendarTitle, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
+import { hasMatchingCalendarWeekday, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
 import { moveImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
@@ -40,7 +40,7 @@ import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initi
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { notebookColumnHeading, noteWithTasks, readNoteLines } from "./planner-notepad";
+import PlannerNotepad, { legacyNoteTodoId, notebookColumnHeading, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { CalendarEventEditor, CalendarOptions } from "./calendar-editor";
 import { useAutosaveText } from "./use-autosave-text";
 import TaskImportanceButtons from "./task-importance-buttons";
@@ -433,6 +433,27 @@ export default function Planner() {
   const clipboard = useRef<Todo | null>(null);
   const groupClipboard = useRef<Todo[]>([]);
   const [selectionMode, setSelectionMode] = useState(false);
+  const selectionModeRef=useRef(selectionMode);
+  selectionModeRef.current=selectionMode;
+  const toggleAreaSelection=()=>{
+    const enabled=!selectionModeRef.current;
+    selectionModeRef.current=enabled;
+    setSelectionMode(enabled);
+    if(document.documentElement.classList.contains("lifemap-notes-frame"))
+      window.parent.postMessage({type:"lifemap-selection-mode",enabled},location.origin);
+  };
+  useEffect(()=>{
+    if(!document.documentElement.classList.contains("lifemap-notes-frame"))return;
+    const sync=(event:MessageEvent)=>{
+      if(event.origin===location.origin && event.source===window.parent &&
+        event.data?.type==="lifemap-selection-mode" && typeof event.data.enabled==="boolean"){
+        selectionModeRef.current=event.data.enabled;
+        setSelectionMode(event.data.enabled);
+      }
+    };
+    window.addEventListener("message",sync);
+    return ()=>window.removeEventListener("message",sync);
+  },[]);
   const [selectionMenu, setSelectionMenu] = useState<{ x:number; y:number; ids:string[] } | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   type Change = {
@@ -520,6 +541,7 @@ export default function Planner() {
     return ()=>window.removeEventListener("raum-data-changed",refresh);
   },[]);
   const [calendarEventEdit,setCalendarEventEdit]=useState<CalendarEvent|null>(null);
+  const calendarTimeZone=Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const [calendarDeleteOnly,setCalendarDeleteOnly]=useState(false);
   const [calendarScheduleDraft,setCalendarScheduleDraft]=useState<{id:string;schedule:EventSchedule}|null>(null);
   const [hiddenCalendars,setHiddenCalendars]=useState<string[]>([]);
@@ -558,8 +580,7 @@ export default function Planner() {
   const [columnSettings,setColumnSettings] = useState<NotebookColumn|null>(null);
   const [notebookSettings,setNotebookSettings] = useState<string|null>(null);
   const [noteTabs,setNoteTabs]=useState<string[]>([]);
-  const [selectedNotes,setSelectedNotes]=useState<string[]>([]);
-  useEffect(()=>{if(!selectionMode)setSelectedNotes([]);},[selectionMode]);
+  const selectedNotes=selectedIds.filter(id=>id.startsWith("note-tab:")).map(id=>id.slice(9));
   const [activeNote,setActiveNote]=useState<string|null>(null);
   const [freshNote,setFreshNote]=useState<string|null>(null);
   const [journalDate,setJournalDate]=useState<string|null>(null);
@@ -647,7 +668,7 @@ export default function Planner() {
     setNoteTabs(tabs=>tabs.map(follow));
     setNotebookHome(follow);
     setActiveNote(key=>key && follow(key));
-    setSelectedNotes([]);
+    setSelectedIds(ids=>ids.filter(id=>!id.startsWith("note-tab:")));
   },[anchor,notebookReady]);
   useEffect(() => {
     if(notebookReady)localStorage.setItem("lifemap-notebook-home",notebookHome);
@@ -723,6 +744,7 @@ export default function Planner() {
       onCalendarPeriod={(day,view)=>{
         setAnchor(day);setMobileDay(day);setDatePreview(null);setOverview(view==="week"?null:view);
       }} onClose={()=>setJournalDate(null)}
+      registerSelection={registerNoteSelection}
       onSave={saveJournalNote}/>;
   }
   const closeNote=(key:string)=>{
@@ -741,23 +763,6 @@ export default function Planner() {
       setStorageOpen(true);
     }
   };
-  useEffect(()=>{
-    if(!selectionMode||!selectedNotes.length)return;
-    const keydown=(event:KeyboardEvent)=>{
-      if(!["Delete","Backspace"].includes(event.key)||(event.target instanceof Element&&event.target.closest("input,textarea,select,[contenteditable]")))return;
-      event.preventDefault();event.stopImmediatePropagation();
-      const entries=selectedNotes.filter(key=>notebookFolder(key)).map(key=>[key,state.dayNotes[key]] as const);
-      const apply=async(restore:boolean)=>{
-        await Promise.all(entries.map(([date,value])=>api("/api/notes",{date,content:restore?value:""})));
-        setState(current=>({...current,dayNotes:{...current.dayNotes,...Object.fromEntries(entries.map(([key,value])=>[key,restore?value:""]))}}));
-      };
-      setSelectedNotes([]);
-      if(!entries.length)return;
-      void apply(false).then(()=>record({undo:()=>apply(true),redo:()=>apply(false)})).catch(handleError);
-    };
-    window.addEventListener("keydown",keydown,true);
-    return()=>window.removeEventListener("keydown",keydown,true);
-  },[selectionMode,selectedNotes,state.dayNotes]);
   const areaSelection = useAreaSelection(selectionMode, selectedIds, (ids, keepMode) => {
     setSelectedIds(ids);
     setPicked(ids[0] || null);
@@ -956,7 +961,7 @@ export default function Planner() {
   const workspaceRef=useRef<HTMLDivElement>(null);
   const notesPanelRef=useRef<HTMLElement>(null);
   const notesFlowRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const panel=notesPanelRef.current;
     const main=panel?.closest("main");
     if(!panel || !main || visibleNotesPosition!=="below")return;
@@ -1005,6 +1010,9 @@ export default function Planner() {
   },[visibleNotesPosition,notePreferences.height]);
   const noteStore = useRef<((tasks:Todo[])=>Promise<void>)|null>(null);
   const noteLegacyDelete = useRef(new Map<string,(ids:string[])=>Promise<{before:string;after:string}>>());
+  const registerNoteSelection:RegisterNotebookSelection=(key,remove)=>{
+    if(remove)noteLegacyDelete.current.set(key,remove);else noteLegacyDelete.current.delete(key);
+  };
   const [calendarSettingsId,setCalendarSettingsId]=useState<string|null>(null);
   const [nativeCalendar,setNativeCalendar]=useState<NativeCalendarConfig>(nativeCalendarDefaults);
   const refreshNative=useCallback(async()=>setNativeCalendar(await api("/api/calendar-edit?id=lifemap")),[]);
@@ -1136,7 +1144,7 @@ export default function Planner() {
         !e.repeat
       ) {
         e.preventDefault();
-        setSelectionMode((value) => !value);
+        toggleAreaSelection();
         return;
       }
       if (
@@ -1144,7 +1152,7 @@ export default function Planner() {
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
-        (calendarEventEdit || selectedIds.length > 1 || selectedIds.some((id)=>id.startsWith("note-checkbox:")) || state.events.some((event) => selectedIds.includes(event.id))) &&
+        (calendarEventEdit || selectedIds.length > 1 || selectedIds.some((id)=>/^(note-checkbox|note-tab|category-tab):/.test(id)) || state.events.some((event) => selectedIds.includes(event.id))) &&
         ["Delete", "Backspace"].includes(e.key)
       ) {
         e.preventDefault();
@@ -1405,14 +1413,14 @@ export default function Planner() {
     const select = (e: Event) => {
       e.preventDefault();
       setZoneMode(false);
-      setSelectionMode((v) => !v);
+      toggleAreaSelection();
     };
     const removeSelection = (e: Event) => {
       if (calendarEventEdit || selectedIds.length) {
         e.preventDefault();
         if (calendarEventEdit) {
           if (!calendarDeleteOnly) void deleteGroup([calendarEventEdit.id]).catch(handleError);
-        } else if (selectedIds.length === 1 && !selectedIds[0].startsWith("note-checkbox:") && !state.events.some((event)=>event.id===selectedIds[0])) {
+        } else if (selectedIds.length === 1 && !/^(note-checkbox|note-tab|category-tab):/.test(selectedIds[0]) && !state.events.some((event)=>event.id===selectedIds[0])) {
           const task = state.todos.find((t) => t.id === selectedIds[0]);
           if (task) void remove(task).catch(handleError);
         } else if (!calendarDeleteOnly) void deleteGroup().catch(handleError);
@@ -1673,7 +1681,7 @@ export default function Planner() {
   };
   const rescheduleImported=async(event:CalendarEvent,details:EventSchedule)=>{
     if(event.start===details.start && event.end===details.end && event.allDay===details.allDay)return;
-    if(event.seriesId || hasMatchingCalendarTitle(state.events,event)){
+    if(event.seriesId || hasMatchingCalendarWeekday(state.events,event,calendarTimeZone)){
       setCalendarDeleteOnly(false);
       setCalendarScheduleDraft({id:event.id,schedule:details});
       setCalendarEventEdit(event);
@@ -1750,20 +1758,37 @@ export default function Planner() {
   const deleteGroup = async (ids = selectedIds) => {
     const events = state.events.filter((event) => ids.includes(event.id));
     const taskIds = state.todos.filter((todo) => ids.includes(todo.id)).map((todo) => todo.id);
-    if (events.length===1 && !taskIds.length && (events[0].seriesId || hasMatchingCalendarTitle(state.events, events[0]))) {
+    if (events.length===1 && ids.length===1 && (events[0].seriesId || hasMatchingCalendarWeekday(state.events,events[0],calendarTimeZone))) {
       setCalendarDeleteOnly(true);
       setCalendarEventEdit(events[0]);
       return;
     }
+    const noteTabsToClose=ids.filter(id=>id.startsWith("note-tab:")).map(id=>id.slice(9));
+    const noteKeys=new Set(noteTabsToClose.filter(key=>!!notebookFolder(key)).flatMap(key=>
+      [key,...Object.keys(state.dayNotes).filter(item=>notebookColumnParent(item)===key)]));
+    if(state.todos.some(todo=>todo.tags.includes("stored") && !taskIds.includes(todo.id) &&
+      [...noteKeys].some(key=>todo.tags.includes(parkedNoteTag(key)))))throw new Error("Verschiebe zuerst die Kalenderaufgaben aus der ausgewählten Notiz.");
     if (taskIds.length) await batchUpdate([], taskIds);
     const noteChanges=await Promise.all(Array.from(noteLegacyDelete.current.entries()).flatMap(([key,remove])=>{
-      const legacyIds=ids.filter(id=>id.startsWith(`note-checkbox:${key}:`));
+      const legacyIds=noteKeys.has(key)?[]:ids.filter(id=>id.startsWith(`note-checkbox:${key}:`));
       return legacyIds.length?[remove(legacyIds).then(change=>({key,...change}))]:[];
     }));
+    for(const key of noteKeys){
+      noteChanges.push({key,before:state.dayNotes[key]||"",after:""});
+      await saveJournalNote(key,"");
+    }
     if(noteChanges.length)record({
       undo:async()=>{await Promise.all(noteChanges.map(({key,before})=>saveJournalNote(key,before)));},
       redo:async()=>{await Promise.all(noteChanges.map(({key,after})=>saveJournalNote(key,after)));},
     });
+    for(const key of noteTabsToClose)closeNote(key);
+    const categoryIds=ids.filter(id=>id.startsWith("category-tab:")).map(id=>id.slice(13));
+    if(categoryIds.length){
+      const life=await api("/api/life") as LifeState;
+      const visible=new Set(lifeTabs(life).map(([id])=>id));
+      await api("/api/life",{...life,hidden:[...life.hidden,...categoryIds.filter(id=>visible.has(id))]});
+      window.dispatchEvent(new Event("raum-life-changed"));
+    }
     for (const event of events) await api("/api/calendar-edit", {action:"event",id:event.connectionId,eventId:event.id,scope:"event",hidden:true});
     if (events.length) {
       setCalendarEventEdit(null);
@@ -2338,7 +2363,7 @@ export default function Planner() {
         if (event.defaultPrevented) return;
         const target = event.target as Element;
         if (target.closest("input,textarea,select,[contenteditable],[role=dialog],[role=menu]") &&
-            !target.closest(".legacy-note-todo.group-selected,[data-notebook-todo].group-selected")) return;
+            !target.closest("[data-task-id].group-selected")) return;
         const id=target.closest<HTMLElement>("[data-task-id],[data-calendar-event]")?.dataset;
         const clicked=id?.taskId || id?.calendarEvent;
         const ids=clicked && !selectedIds.includes(clicked) ? [clicked] : selectedIds;
@@ -2356,7 +2381,7 @@ export default function Planner() {
         notesClickCandidate.current=!!calendarCreation&&notesPosition==="open";
         const notePanel=target.closest(".calendar-bottom-notes");
         const blankNoteArea=notePanel && !target.closest("button,a,input,textarea,select,label,summary,[contenteditable],[role=separator],[data-task-id],.selection-toolbar,.note-text-column,.notebook-sidebar");
-        if(blankNoteArea && visibleNotesPosition==="below"){
+        if(!selectionMode && blankNoteArea && visibleNotesPosition==="below"){
           toggleNotes();
           return;
         }
@@ -2858,7 +2883,7 @@ export default function Planner() {
                     <TaskList id={key} todos={[]} onOpen={setSelected} onToggle={toggle}>
                     <DayNote day={key} onOpenNote={()=>{
                       openPeriodNote(key);
-                    }} value={state.dayNotes[dayHeaderNoteKey(key)] ?? ""}
+                    }} value={state.dayNotes[dayHeaderNoteKey(key)] ?? ""} registerSelection={registerNoteSelection}
                       onSave={content=>saveJournalNote(dayHeaderNoteKey(key),content)}/>
                     </TaskList>
                   </>
@@ -2874,7 +2899,7 @@ export default function Planner() {
               <div className="notebook-workspace notebook-columns-workspace">
               <NotebookNavigation
                 selectionMode={selectionMode} selectedNotes={selectedNotes}
-                onSelectNote={key=>setSelectedNotes(current=>current.includes(key)?current.filter(item=>item!==key):[...current,key])}
+                onSelectNote={key=>setSelectedIds(current=>current.includes(`note-tab:${key}`)?current.filter(item=>item!==`note-tab:${key}`):[...current,`note-tab:${key}`])}
                 onMoveNotes={(keys,before)=>setNoteTabs(current=>{const next=current.filter(key=>!keys.includes(key));const index=next.indexOf(before);next.splice(index<0?next.length:index,0,...keys);return next;})}
                 values={state.dayNotes} titles={notebookLayouts} onRename={(key,title)=>changeNotebookLayout(key,{...weeklyNotebookLayout(key,notebookLayouts[key],sharedWeeklyLayout),title},false)} pinned={notebookHome} tabs={visibleNoteTabs} active={plannerNoteKey}
                 map={notebookMap} setMap={setNotebookMap}
@@ -2935,10 +2960,7 @@ export default function Planner() {
                     columnHeader={{legacyTitle:column.title,showHint:index===0}}
                     onFocusColumn={()=>{lastNotebookColumn.current[plannerNoteKey]=column.id;}}
                     registerStore={column.id==="main" ? (store)=>{noteStore.current=store;} : undefined}
-                    registerLegacyDelete={remove=>{
-                      if(remove)noteLegacyDelete.current.set(key,remove);
-                      else noteLegacyDelete.current.delete(key);
-                    }}
+                    registerLegacyDelete={remove=>registerNoteSelection(key,remove)}
                     value={state.dayNotes[key] || ""}
                     onSave={async(content)=>{
                       await api("/api/notes",{date:key,content});
@@ -3037,6 +3059,7 @@ export default function Planner() {
         {dayPanel && (
           <DayPanel
             day={dayPanel}
+            registerSelection={registerNoteSelection}
             onExtend={extendAcross}
             state={state}
             onClose={() => {
@@ -3289,7 +3312,8 @@ export default function Planner() {
         onRefresh={async()=>{await Promise.all([load(),refreshNative()]);}} onClose={()=>setCalendarSettingsId(null)}/>}
       {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}:${calendarScheduleDraft?.id ?? ""}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly}
         pendingSchedule={calendarScheduleDraft?.id===calendarEventEdit.id?calendarScheduleDraft.schedule:undefined}
-        matchingTitle={hasMatchingCalendarTitle(state.events, calendarEventEdit)} connection={state.connections.find((c)=>c.id===calendarEventEdit.connectionId)}
+        matchesWeekday={hasMatchingCalendarWeekday(state.events,calendarEventEdit,calendarTimeZone)} timeZone={calendarTimeZone}
+        connection={state.connections.find((c)=>c.id===calendarEventEdit.connectionId)}
         onRefresh={async()=>{await load();setSelectedIds([]);setPicked(null);}} onClose={()=>{setCalendarEventEdit(null);setCalendarDeleteOnly(false);setCalendarScheduleDraft(null);}}/>}
       {settings && (
         <Settings
@@ -3548,18 +3572,27 @@ function NotebookTabSettings({title,value,column,period,onSave,onClose,onGeneral
   </div>;
 }
 
-function DayNote({day,value,onOpenNote,onSave}:{
-  day:string;value:string;onOpenNote:()=>void;onSave:(text:string)=>Promise<void>;
+function DayNote({day,value,onOpenNote,onSave,registerSelection}:{
+  day:string;value:string;onOpenNote:()=>void;onSave:(text:string)=>Promise<void>;registerSelection:RegisterNotebookSelection;
 }) {
   const {text,setText,flush,error}=useAutosaveText(value,onSave,`lifemap-day-header:${day}`);
   const field=useRef<HTMLTextAreaElement>(null);
+  const selectionKey=dayHeaderNoteKey(day);
+  useEffect(()=>{
+    registerSelection(selectionKey,async()=>{
+      setText("");
+      if(!await flush()){setText(text);throw new Error("Die Tagesnotiz konnte nicht gelöscht werden.");}
+      return {before:text,after:""};
+    });
+    return ()=>registerSelection(selectionKey,null);
+  });
   return <div className="day-note" onClick={event=>{
     event.stopPropagation();
     if(event.target===event.currentTarget)field.current?.focus();
   }}>
     <button className="day-note-week" type="button" aria-label={`Tagesnotizen für ${day} öffnen`}
       title="Tagesnotizen im Notepad öffnen" onClick={event=>{event.stopPropagation();onOpenNote();}}><FileText size={13}/></button>
-    <textarea ref={field} className="day-note-inline" rows={1} aria-label={`Kalendernotiz für ${day}`} value={text}
+    <textarea ref={field} className="day-note-inline" rows={1} aria-label={`Kalendernotiz für ${day}`} value={text} data-task-id={text?legacyNoteTodoId(selectionKey,0):undefined}
       maxLength={400} onChange={event=>setText(event.target.value)} onBlur={()=>void flush()}
       onKeyDown={event=>{
         if(event.nativeEvent.isComposing || event.key!=="Enter" || event.shiftKey)return;
@@ -3605,17 +3638,31 @@ function Detail({
   useLayoutEffect(()=>{
     const panel=panelRef.current;
     if(!panel || !pointer)return;
+    const viewport=window.visualViewport;
     const update=()=>{
-      const {x,y}=placeCalendarEditor(pointer,{width:panel.offsetWidth,height:panel.offsetHeight},
-        {width:window.innerWidth,height:window.innerHeight});
-      panel.style.setProperty("--detail-left",`${x}px`);
-      panel.style.setProperty("--detail-top",`${y}px`);
+      const width=viewport?.width ?? window.innerWidth;
+      const height=viewport?.height ?? window.innerHeight;
+      const left=viewport?.offsetLeft ?? 0;
+      const top=viewport?.offsetTop ?? 0;
+      panel.style.setProperty("--detail-viewport-width",`${width}px`);
+      panel.style.setProperty("--detail-viewport-height",`${height}px`);
+      const rect=panel.getBoundingClientRect();
+      const {x,y}=placeCalendarEditor({x:pointer.x-left,y:pointer.y-top},{width:rect.width,height:rect.height},{width,height});
+      panel.style.setProperty("--detail-left",`${x+left}px`);
+      panel.style.setProperty("--detail-top",`${y+top}px`);
     };
     const observer=new ResizeObserver(update);
     observer.observe(panel);
     window.addEventListener("resize",update);
+    viewport?.addEventListener("resize",update);
+    viewport?.addEventListener("scroll",update);
     update();
-    return ()=>{observer.disconnect();window.removeEventListener("resize",update);};
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener("resize",update);
+      viewport?.removeEventListener("resize",update);
+      viewport?.removeEventListener("scroll",update);
+    };
   },[pointer]);
   const closeTimer = useRef<number | null>(null);
   const [closing, setClosing] = useState(false);
@@ -3916,12 +3963,15 @@ function Detail({
     draft.time,
     draft.duration,
   ]);
+  const savingRequest=useRef(false);
   const persist = async () => {
-    if (closing || (isNew && saved)) return false;
+    if (closing || savingRequest.current || (isNew && saved)) return false;
     if (readingImage || imageRequest.current || travelBusy) return false;
+    const parsed=extractTitle();
+    if(!parsed.title.trim())return false;
+    savingRequest.current=true;
     setSaving(true);
     try {
-      const parsed = extractTitle();
       await onSave(
         parsed,
         screenshot ? screenshotOccurrences(screenshot, parsed) : undefined,
@@ -3943,6 +3993,7 @@ function Detail({
       onError(e);
       return false;
     } finally {
+      savingRequest.current=false;
       setSaving(false);
     }
   };
@@ -3951,9 +4002,10 @@ function Detail({
     setClosing(true);
     closeTimer.current = window.setTimeout(onClose, 220);
   };
-  const close = async () => {
+  const close = async (saveDraft=false) => {
     if (closing) return;
-    if (isNew || !dirty || (await persist())) beginClose();
+    const shouldSave=isNew?saveDraft && !!draft.title.trim():dirty;
+    if(!shouldSave || await persist())beginClose();
   };
   useEffect(
     () => () => {
@@ -4045,8 +4097,8 @@ function Detail({
     <div
       className={`detail-backdrop task-detail-backdrop ${closing ? "is-closing" : ""}`}
       aria-hidden={closing || undefined}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
+      onClick={(e) => {
+        if (e.target === e.currentTarget) void close(true);
       }}
     >
       <aside
@@ -4105,7 +4157,7 @@ function Detail({
             type="button"
             className="icon-button"
             aria-label={isNew?"Entwurf schließen":"Details schließen und speichern"}
-            onClick={close}
+            onClick={()=>void close()}
           >
             <X size={19} />
           </button>
@@ -4698,9 +4750,9 @@ function Detail({
               </label>
             </div>
           </div>
-          <p className="created-at">
+          {!isNew && <p className="created-at">
             Erstellt am {new Date(todo.createdAt).toLocaleDateString("de-DE")}
-          </p>
+          </p>}
           <div
             className="assistant-section"
             data-escape-layer={chat ? "" : undefined}
@@ -4783,7 +4835,8 @@ function Detail({
             )}
           </div>
         </div>
-        {!isNew && <div className="detail-bottom">
+        <div className="detail-bottom">
+          {!isNew && <>
           <IconButton
             title="Aufgabe löschen"
             className="delete-button"
@@ -4794,7 +4847,9 @@ function Detail({
           <span>
             {saved ? "Gespeichert" : dirty ? "Ungespeicherte Änderungen" : ""}
           </span>
+          </>}
           <button
+            type="button"
             className="primary-button"
             disabled={
               saving || readingImage || travelBusy || !draft.title.trim()
@@ -4812,9 +4867,9 @@ function Detail({
             )}
             {screenshot
               ? "Screenshot übernehmen"
-              : "Speichern"}
+              : isNew ? "Aufgabe speichern" : "Speichern"}
           </button>
-        </div>}
+        </div>
       </aside>
     </div>
   );

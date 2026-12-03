@@ -7,7 +7,7 @@ import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import type { NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { readNoteLines, serializeNoteLines } from "./planner-notepad";
+import PlannerNotepad, { legacyNoteTodoId, readNoteLines, serializeNoteLines, withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
 import { builtInJournalStickers, decisionSticker, learningsSticker, journalFieldKey, journalFreeLineKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalLayout, readJournalMoodEntry, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
@@ -26,9 +26,9 @@ const dateLabel = (date:string) => parseDate(date).toLocaleDateString("de-DE");
 const stickerDragType="application/x-lifemap-journal-sticker";
 const isBuiltIn=(field:JournalField)=>builtInJournalStickers.some(sticker=>sticker.id===field.id);
 
-function JournalEditor({value,date,preferences,save,dateControls,mood,sections,swipeDays}: {
+function JournalEditor({value,date,preferences,save,dateControls,mood,sections,swipeDays,registerSelection}: {
   value:string;date:string;preferences:NotePreferences;dateControls:ReactNode;save:(text:string)=>Promise<void>;
-  mood:ReactNode;sections:ReactNode;swipeDays:boolean;
+  mood:ReactNode;sections:ReactNode;swipeDays:boolean;registerSelection?:RegisterNotebookSelection;
 }) {
   const headedValue=useMemo(()=>{
     const [first,...rest]=readNoteLines(value);
@@ -41,6 +41,16 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
     ]);
   },[value]);
   const {text,setText,flush,error}=useAutosaveText(headedValue,save,`lifemap-journal-draft:${date}`);
+  const selectionKey=journalPageKey(date);
+  useEffect(()=>{
+    registerSelection?.(selectionKey,async ids=>{
+      const after=withoutNotebookLines(text,selectionKey,ids);
+      setText(after);
+      if(!await flush()){setText(text);throw new Error("Die Auswahl konnte nicht gelöscht werden.");}
+      return {before:text,after};
+    });
+    return ()=>registerSelection?.(selectionKey,null);
+  });
   return <div className="journal-writing" data-journal-day-swipe={swipeDays || undefined} onClick={event=>{
     const target=event.target as Element;
     if(target.closest("input,textarea,button,a,[contenteditable],[role=menu]"))return;
@@ -56,7 +66,7 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
     selection?.removeAllRanges();
     selection?.addRange(caret);
   }}>
-    <PlannerNotepad value={text} onChange={setText} onBlur={flush} preferences={{...preferences,size:preferences.size+3}}
+    <PlannerNotepad value={text} onChange={setText} onBlur={flush} selectionKey={selectionKey} preferences={{...preferences,size:preferences.size+3}}
       label={`Tagebuch am ${dateLabel(date)}`} compact titled titleTrailing={dateControls} afterTitle={mood} afterText={sections}/>
     {error && <p role="alert">{error}</p>}
   </div>;
@@ -93,8 +103,9 @@ function JournalFieldEditor({field,value,noteKey,onSave}:{
   </label>;
 }
 
-function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
+function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSelection}:{
   field:JournalField;date:string;notes:Record<string,string>;onSave:(key:string,value:string)=>Promise<void>;onRemove:()=>void;lessons:string[];
+  registerSelection?:RegisterNotebookSelection;
 }) {
   const sectionKey=journalFieldKey(date,field.id);
   const freeKey=journalFreeLineKey(date,field.id);
@@ -102,6 +113,15 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
     await onSave(sectionKey,text);
     if(notes[freeKey])await onSave(freeKey,"");
   },`lifemap-${sectionKey}-draft`);
+  useEffect(()=>{
+    registerSelection?.(sectionKey,async()=>{
+      const before=section.text;
+      section.setText("");
+      if(!await section.flush()){section.setText(before);throw new Error("Der Abschnitt konnte nicht geleert werden.");}
+      return {before,after:""};
+    });
+    return ()=>registerSelection?.(sectionKey,null);
+  });
   const [chosen,setChosen]=useState(false);
   const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
   const [prefixWidth,setPrefixWidth]=useState(0);
@@ -133,8 +153,10 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons}:{
     return ()=>observer.disconnect();
   },[]);
   return <div className="journal-section-line" data-section-id={field.id}
+    data-task-id={section.text?legacyNoteTodoId(sectionKey,0):undefined}
     data-assigned={assigned}
     onContextMenu={event=>{
+      if(event.currentTarget.classList.contains("group-selected"))return;
       if(editor.current && editor.current.selectionStart!==editor.current.selectionEnd)return;
       event.preventDefault();event.stopPropagation();
       const rect=event.currentTarget.getBoundingClientRect();
@@ -210,13 +232,14 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,available,busy}:{
   </section>;
 }
 
-export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods,initialHeft,onOpenHeft}:{
+export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods,initialHeft,onOpenHeft,registerSelection}:{
   embedded?:boolean;
   startInMood?:boolean;
   calendarMoods?:boolean;
   onToggleCalendarMoods?:()=>void;
   initialHeft?:string|null;
   onOpenHeft?:(id:string)=>void;
+  registerSelection?:RegisterNotebookSelection;
   date:string;notes:Record<string,string>;moods:Record<string,NotebookMood>;lessons:NotebookLesson[];
   preferences:NotePreferences;onDate:(date:string)=>void;onClose:()=>void;
   onCalendarPeriod:(date:string,view:"week"|"month"|"year")=>void;
@@ -603,14 +626,14 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
               {onToggleCalendarMoods && <button className="secondary-button mood-main-calendar-toggle" type="button"
                 aria-pressed={calendarMoods} onClick={onToggleCalendarMoods}>Farben auch im Hauptkalender</button>}
           </> : <>
-            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences} swipeDays={embedded}
+            <JournalEditor key={date} value={notes[journalPageKey(date)]||""} date={date} preferences={preferences} swipeDays={embedded} registerSelection={registerSelection}
               dateControls={<>
                 <button className="journal-add-section" type="button" aria-label="Abschnitt hinzufügen" title="Abschnitt hinzufügen"
                   onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
                 {dateControls}
               </>}
               mood={<JournalMoodRow date={date} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
-              sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave}
+              sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave} registerSelection={registerSelection}
                 onRemove={()=>void hideSection(field.id)}
                 lessons={field.id===learningsSticker.id ? lessons.filter(lesson=>lesson.date===date).map(lesson=>lesson.text) : []}/>)}
               save={text=>onSave(journalPageKey(date),text)}/>

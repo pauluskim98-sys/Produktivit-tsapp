@@ -1,6 +1,7 @@
 "use client";
 import { representedTaskIds } from "@/lib/task-selection";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+const selectable="[data-task-id],[data-task-ids]";
 function toggleSelection(current:string[], clicked:string[]) {
   if(!clicked.length)return [];
   return clicked.every((id)=>current.includes(id)) ? current.filter((id)=>!clicked.includes(id)) : [...new Set([...current,...clicked])];
@@ -66,27 +67,25 @@ export function useAreaSelection(
       onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
         suppressClick.current=false;
         const target = e.target as HTMLElement;
-        if(target.closest(".calendar-quick-filters,.note-splitter,.notepad-size-grip,.notebook-column-divider,.notebook-row-divider,.notebook-picture,.journal-layer,.selection-toolbar"))return;
-        const noteTask=target.closest<HTMLElement>(".note-todo-row[data-task-id]") || target.closest<HTMLElement>("[data-notebook-todo]");
+        if(target.closest(".calendar-quick-filters,.notepad-size-grip,.selection-toolbar,[role=menu]"))return;
+        const task=target.closest<HTMLElement>(selectable);
+        const journal=target.closest<HTMLElement>(".notebook-journal");
         const notePanel=target.closest<HTMLElement>(".calendar-bottom-notes");
-        if (notePanel?.classList.contains("notes-below") && !noteTask &&
+        if (!enabled && notePanel?.classList.contains("notes-below") && !task &&
             !target.closest("input,textarea,select,[contenteditable],button,a")) return;
         if (
           enabled &&
-          !noteTask &&
+          !task &&
           (target.closest(
             "input,textarea,select,[contenteditable],.life-tabs",
           ) ||
             (target.closest(".planner-toolbar") &&
-              !target.closest(".header-date-preview")))
+              !target.closest(".header-date-preview,.calendar-category-bar")))
         ) {
-          onSelection([]);
+          onSelection([],true);
           return;
         }
         if (!enabled && ids.length) {
-          const task = target.closest<HTMLElement>(
-            "[data-task-id],[data-task-ids]",
-          );
           if (task) return;
           onSelection([]);
           if (target.closest(".timeline-scroll,.calendar-overview,.note-todo-board")) {
@@ -99,25 +98,23 @@ export function useAreaSelection(
         if (
           !enabled ||
           e.button !== 0 ||
-          (target.closest(".planner-toolbar") &&
-            !target.closest(".header-date-preview")) ||
-          (!noteTask && target.closest(
+          (!task && target.closest(".planner-toolbar") &&
+            !target.closest(".header-date-preview,.calendar-category-bar")) ||
+          (!task && target.closest(
             "input,textarea,select,[contenteditable],.selection-toolbar,.life-tabs",
           ))
         )
           return;
-        const scope =
-          target.closest<HTMLElement>(
-            '.note-todo-column,.notebook-column-scroll,.timeline-scroll,[role="dialog"],.sidebar,.period-overview,.calendar-overview',
-          ) || notePanel?.querySelector<HTMLElement>(".note-todo-column") || e.currentTarget;
-        if (!scope.querySelector("[data-task-id],[data-task-ids]")) {
-          onSelection([]);
+        const scope = journal || notePanel || target.closest<HTMLElement>(
+            '.note-todo-column,.notebook-column-scroll,.timeline-scroll,[role="dialog"],.sidebar,.period-overview,.calendar-overview,.calendar-category-bar',
+          ) || e.currentTarget;
+        if(!scope.querySelector(selectable)){
+          onSelection([],true);
           return;
         }
         e.preventDefault();
         e.stopPropagation();
         suppressClick.current = true;
-        const task=target.closest<HTMLElement>("[data-task-id],[data-task-ids]");
         start.current = {
           x: e.clientX,
           y: e.clientY,
@@ -139,11 +136,8 @@ export function useAreaSelection(
         e.preventDefault();
         e.stopPropagation();
         const r = bounds(e.clientX, e.clientY);
-        const selected = Array.from(
-          start.current.scope.querySelectorAll<HTMLElement>(
-            "[data-task-id],[data-task-ids]",
-          ),
-        )
+        const scope=start.current.scope;
+        const selected = Array.from(scope.querySelectorAll<HTMLElement>(selectable))
           .filter((el) => {
             const b = el.getBoundingClientRect();
             return (
@@ -161,21 +155,19 @@ export function useAreaSelection(
             representedTaskIds(el.dataset.taskId, el.dataset.taskIds),
           );
         const clickedIds=start.current.taskIds;
-        const scopeClass=start.current.scope.classList;
-        const keepMode=scopeClass.contains("note-todo-column") || scopeClass.contains("notebook-column-scroll");
         start.current = null;
         setRect(null);
         e.currentTarget.releasePointerCapture(e.pointerId);
-        onSelection(r.width < 4 && r.height < 4 ? toggleSelection(ids,clickedIds) : [...new Set(selected)], keepMode);
+        onSelection(r.width < 4 && r.height < 4 ? toggleSelection(ids,clickedIds) : [...new Set(selected)], true);
       },
       onClickCapture: (e: React.MouseEvent) => {
+        const task=(e.target as Element).closest<HTMLElement>(selectable);
         if (
           (e.target as Element).closest(".selection-toolbar,.life-tabs,.calendar-quick-filters,.note-splitter") ||
-          ((e.target as Element).closest(".planner-toolbar") &&
+          (!task && (e.target as Element).closest(".planner-toolbar") &&
             !(e.target as Element).closest(".header-date-preview"))
         )
           return;
-        const task=(e.target as Element).closest<HTMLElement>("[data-task-id],[data-task-ids]");
         if (!enabled && !suppressClick.current && ids.length && task && e.detail>0) {
           e.preventDefault();e.stopPropagation();onSelection(toggleSelection(ids,representedTaskIds(task.dataset.taskId,task.dataset.taskIds)));return;
         }

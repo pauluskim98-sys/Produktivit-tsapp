@@ -2727,8 +2727,16 @@ function BoardEditor() {
     });
   };
   const [noteHeight, setNoteHeight] = useState(0);
+  const notesFrame=useRef<HTMLIFrameElement>(null);
+  const publishSelection=()=>notesFrame.current?.contentWindow?.postMessage({type:"lifemap-selection-mode",enabled:tool==="select"},location.origin);
+  useEffect(()=>{if(notes)publishSelection();},[notes,tool]);
   useEffect(() => {
     const resize = (event: MessageEvent) => {
+      if(event.origin===location.origin && event.source===notesFrame.current?.contentWindow &&
+        event.data?.type==="lifemap-selection-mode" && typeof event.data.enabled==="boolean"){
+        setTool(current=>event.data.enabled?"select":current==="select"?"write":current);
+        return;
+      }
       if (
         event.origin === location.origin &&
         event.data?.type === "lifemap-notepad-height"
@@ -4987,7 +4995,7 @@ function BoardEditor() {
             visibility: notes && noteHeight ? "visible" : "hidden",
           }}
         >
-          <iframe title="Kalender-Notepad" src="/lifemap?boardNotes=1" />
+          <iframe ref={notesFrame} title="Kalender-Notepad" src="/lifemap?boardNotes=1" onLoad={publishSelection} />
         </aside>
       )}
       {settings && (

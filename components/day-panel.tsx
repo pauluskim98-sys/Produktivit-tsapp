@@ -1,6 +1,6 @@
 "use client";
 import { useAutosaveText } from "./use-autosave-text";
-import PlannerNotepad from "./planner-notepad";
+import PlannerNotepad, { withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
 import NoteHeading from "./note-heading";
 import { totalDuration } from "@/lib/schedule";
 import { useDraggable } from "@dnd-kit/core";
@@ -47,6 +47,7 @@ export default function DayPanel({
   onNote,
   onConnected,
   onExtend,
+  registerSelection,
 }: {
   renderTasks?: (content: React.ReactNode) => React.ReactNode;
   shelf?: React.ReactNode;
@@ -61,6 +62,7 @@ export default function DayPanel({
   onOpen: (id: string) => void;
   onAdd: (title: string) => Promise<void>;
   onNote: (content: string) => Promise<void>;
+  registerSelection?:RegisterNotebookSelection;
   onConnected: () => void;
 }) {
   const range = periodRange(day)!;
@@ -128,6 +130,15 @@ export default function DayPanel({
     flush: saveNote,
     error: noteError,
   } = useAutosaveText(state.dayNotes[noteKey] || "", onNote);
+  useEffect(()=>{
+    registerSelection?.(noteKey,async ids=>{
+      const after=withoutNotebookLines(note,noteKey,ids);
+      setNote(after);
+      if(!await saveNote()){setNote(note);throw new Error("Die Auswahl konnte nicht gelöscht werden.");}
+      return {before:note,after};
+    });
+    return ()=>registerSelection?.(noteKey,null);
+  });
   useEffect(() => {
     api(`/api/day?date=${day}`)
       .then((d) => setMessages(d.messages))
@@ -310,6 +321,7 @@ export default function DayPanel({
               <PlannerNotepad
                 onStep={onNoteStep}
                 noteDate={noteKey}
+                selectionKey={registerSelection?noteKey:""}
                 tasks={state.todos}
                 onTaskOpen={onOpen}
                 onBlur={saveNote}

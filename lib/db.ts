@@ -256,7 +256,7 @@ export function getEvents(): CalendarEvent[] {
   const events = (
     db
       .prepare(
-        "SELECT e.*, e.title AS originalTitle, COALESCE(a.title,e.title) AS title FROM CalendarEvent e LEFT JOIN CalendarTitleAlias a ON a.originalTitle=e.title AND a.userId=? ORDER BY e.start",
+        "SELECT e.*, e.title AS originalTitle, e.start AS originalStart, COALESCE(a.title,e.title) AS title FROM CalendarEvent e LEFT JOIN CalendarTitleAlias a ON a.originalTitle=e.title AND a.userId=? ORDER BY e.start",
       )
       .all(USER) as unknown as CalendarEvent[]
   ).map((e) => ({ ...e, allDay: Boolean(e.allDay) }));

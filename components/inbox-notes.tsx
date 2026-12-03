@@ -4,7 +4,7 @@ import PlannerNotepad from "./planner-notepad";
 import { useEffect } from "react";
 import type { NotebookLesson, NotebookMood } from "@/lib/notebook-layout";
 import type { Todo } from "@/lib/types";
-import { appendNotebookRow, noteWithTasks, withNotebookHeading, withNotebookLesson, withNotebookMood, withoutLegacyNoteTodos } from "./planner-notepad";
+import { appendNotebookRow, noteWithTasks, withNotebookHeading, withNotebookLesson, withNotebookMood, withoutNotebookLines } from "./planner-notepad";
 import type { NotePreferences } from "@/lib/note-todos";
 export default function InboxNotes({
   value,
@@ -50,11 +50,11 @@ export default function InboxNotes({
       if(!await flush())throw new Error("Notiz konnte nicht gespeichert werden.");
     });
     registerLegacyDelete?.(async(ids)=>{
-      const after=withoutLegacyNoteTodos(text,noteDate,ids,todoMode);
+      const after=withoutNotebookLines(text,noteDate,ids);
       setText(after);
       if(!await flush()){
         setText(text);
-        throw new Error("To-dos konnten nicht gelöscht werden.");
+        throw new Error("Die Auswahl konnte nicht gelöscht werden.");
       }
       return {before:text,after};
     });

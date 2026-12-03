@@ -33,7 +33,7 @@ function HeaderTab({ id, name, color, icon, emoji, onAction }: {
   useEffect(() => () => clearTimeout(timer.current), []);
   const Icon = tabIcons[icon as keyof typeof tabIcons]?.[0] || categoryIcons[id] || Bookmark;
   return <button type="button" ref={sortable.setNodeRef} {...sortable.attributes} {...sortable.listeners}
-    className="calendar-tab"
+    className="calendar-tab" data-task-id={baseLifeTabs.some(([key])=>key===id)?undefined:`category-tab:${id}`}
     style={{ transform:CSS.Transform.toString(sortable.transform), transition:sortable.transition }}
     title="Klick: Aufgabe hinzufügen · Doppelklick: Reiter öffnen · Rechtsklick: Optionen"
     onClick={(event)=>{
@@ -47,6 +47,7 @@ function HeaderTab({ id, name, color, icon, emoji, onAction }: {
     }}
     onDoubleClick={()=>{clearTimeout(timer.current);onAction({id,kind:"page"});}}
     onContextMenu={(event)=>{
+      if(event.currentTarget.classList.contains("group-selected"))return;
       event.preventDefault();event.stopPropagation();clearTimeout(timer.current);
       const bounds=event.currentTarget.getBoundingClientRect();
       onAction({id,kind:"menu",left:Math.max(8,Math.min(bounds.left,window.innerWidth-188)),

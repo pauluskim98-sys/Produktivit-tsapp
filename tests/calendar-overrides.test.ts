@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseICS } from "../lib/calendar/ics.ts";
-import { applyCalendarRules, type CalendarRule } from "../lib/calendar/overrides.ts";
+import { applyCalendarRules, calendarWeekdayKey, hasMatchingCalendarWeekday, type CalendarRule } from "../lib/calendar/overrides.ts";
 import { moveImportedEvent, readEventDetails, resizeImportedEvent } from "../lib/calendar/event-edit.ts";
 
 test("calendar rules distinguish occurrences, series and title groups across syncs", () => {
@@ -39,4 +39,18 @@ test("imported schedule edits preserve the feed occurrence and its matching rule
   assert.throws(()=>readEventDetails({...details,end:details.start}));
   assert.deepEqual(moveImportedEvent({start:"2026-11-05",end:"2026-11-07",allDay:true},"2026-11-10"),
     {start:"2026-11-10",end:"2026-11-12",allDay:true});
+});
+
+test("inferred series follow the original weekday and title in the calendar's local time",()=>{
+  const first={id:"first",connectionId:"import",title:"Training",start:"2026-03-22T23:30:00.000Z",
+    end:"2026-03-23T00:30:00.000Z",allDay:false,location:"",description:""};
+  const monday={...first,id:"later",title:"Bereits umbenannt",originalTitle:"Training",
+    originalStart:"2026-03-29T22:30:00.000Z",start:"2026-03-30T22:30:00.000Z",end:"2026-03-30T23:30:00.000Z"};
+  const tuesday={...first,id:"different",start:"2026-03-30T22:30:00.000Z",end:"2026-03-30T23:30:00.000Z"};
+  const sameDate={...first,id:"same",start:"2026-03-23T08:30:00.000Z"};
+  assert.equal(hasMatchingCalendarWeekday([first,tuesday,sameDate],first,"Europe/Berlin"),false);
+  assert.equal(hasMatchingCalendarWeekday([first,monday,tuesday],first,"Europe/Berlin"),true);
+  const inferred:CalendarRule={connectionId:"import",kind:"weekday",key:calendarWeekdayKey(first,"Europe/Berlin")!.key,
+    title:"Laufen",label:"Training",color:"",hidden:0};
+  assert.deepEqual(applyCalendarRules([first,monday,tuesday],[inferred]).map(event=>event.title),["Laufen","Laufen","Training"]);
 });

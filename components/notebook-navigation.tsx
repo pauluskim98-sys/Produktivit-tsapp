@@ -136,6 +136,7 @@ export default function NotebookNavigation({
             key={key}
             data-active={(!map && active === key) || undefined}
             data-selected={selectedNotes.includes(key) || undefined}
+            data-task-id={key!==pinned?`note-tab:${key}`:undefined}
             draggable={!!notebookFolder(key)}
             onDragStart={(e) => {
               e.dataTransfer.setData("application/x-lifemap-note-order", key);
@@ -161,6 +162,7 @@ export default function NotebookNavigation({
               if (!moving.includes(key)) onMoveNotes(moving, key);
             }}
             onContextMenu={(e) => {
+              if(e.currentTarget.classList.contains("group-selected"))return;
               e.preventDefault();
               onSettings(key);
             }}

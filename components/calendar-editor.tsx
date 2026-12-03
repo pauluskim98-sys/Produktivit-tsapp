@@ -46,12 +46,13 @@ export function CalendarOptions({connection,onRefresh,onClose}:{connection:Pick<
   return <details className="calendar-options" onToggle={(event)=>setOpen(event.currentTarget.open)}><summary>Kalender bearbeiten</summary>{open && fields}</details>;
 }
 
-export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchingTitle=false,pendingSchedule}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchingTitle?:boolean;pendingSchedule?:EventSchedule}) {
+export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchesWeekday=false,timeZone,pendingSchedule}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchesWeekday?:boolean;timeZone:string;pendingSchedule?:EventSchedule}) {
   const originalColor=event.color||connection?.color||"#557caa";
   const [title,setTitle]=useState(event.title), [color,setColor]=useState(originalColor), [deleting,setDeleting]=useState(deleteOnly), [busy,setBusy]=useState(false), [error,setError]=useState("");
-  const [confirming,setConfirming]=useState(!!pendingSchedule), [scope,setScope]=useState<"event"|"series"|"title">("event");
-  const [deleteScope,setDeleteScope]=useState<"event"|"series"|"title">("event");
-  const relatedScope=event.seriesId?"series":matchingTitle?"title":null;
+  const [confirming,setConfirming]=useState(!deleteOnly && !!pendingSchedule), [scope,setScope]=useState<"event"|"series"|"weekday">("event");
+  const [deleteScope,setDeleteScope]=useState<"event"|"series"|"weekday">("event");
+  const relatedScope=event.seriesId?"series":matchesWeekday?"weekday":null;
+  const relatedLabel=relatedScope==="series"?"Alle Termine dieser Serie":"Gleichnamige Termine am selben Wochentag";
   const dateTime=(stamp:string)=>{
     const date=new Date(stamp);
     return `${dateKey(date)}T${String(date.getHours()).padStart(2,"0")}:${String(date.getMinutes()).padStart(2,"0")}`;
@@ -66,7 +67,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const changedTitle=title.trim()!==event.title;
   const changedColor=color!==originalColor;
   useDialog(true,`imported:${event.id}`);
-  async function apply(hidden:boolean,target:"event"|"series"|"title"="event"){
+  async function apply(hidden:boolean,target:"event"|"series"|"weekday"="event"){
     if(busy)return;
     setBusy(true);setError("");
     try {
@@ -76,7 +77,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
           end:allDay?dateKey(addDays(parseDate(end),1)):new Date(end).toISOString()}:{}),
       });
       await request({action:!hidden && target!=="event"?"edit-series":"event",id:event.connectionId,eventId:event.id,
-        title:!hidden && changedTitle?title:undefined,color:!hidden && changedColor?color:undefined,scope:target,hidden,details});
+        title:!hidden && changedTitle?title:undefined,color:!hidden && changedColor?color:undefined,scope:target,timeZone,hidden,details});
       await onRefresh();onClose();
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
@@ -118,10 +119,10 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
             onChange={()=>setScope(option)} onKeyDown={event=>{
               if(event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.form?.requestSubmit();}
             }}/>
-          <span>{option==="event"?"Nur diesen Termin":option==="series"?"Alle Termine dieser Serie":"Alle Termine mit diesem ursprünglichen Titel in diesem Kalender"}</span>
+          <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
         </label>)}
       </fieldset>
-      {relatedScope==="title" && <p>Der Import enthält gleichnamige Einträge ohne Serienangabe.</p>}
+      {relatedScope==="weekday" && <p>LifeMap vergleicht den ursprünglichen Titel und Wochentag in diesem Kalender.</p>}
       <button type="submit" disabled={busy}>Speichern</button>
       <button type="button" disabled={busy} onClick={()=>setConfirming(false)}>Zurück</button>
     </form>}
@@ -132,7 +133,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
           <input type="radio" name="calendar-deletion-scope" value={option} checked={deleteScope===option}
             autoFocus={option==="event"} onChange={()=>setDeleteScope(option)}
             onKeyDown={(event)=>{if(event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.form?.requestSubmit();}}}/>
-          <span>{option==="event"?"Nur diesen Termin":option==="series"?"Alle Termine dieser Serie":"Alle Termine mit diesem Titel in diesem Kalender"}</span>
+          <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
         </label>)}
       </fieldset>}
       <button type="submit" disabled={busy} autoFocus={!relatedScope}>Entfernen</button>

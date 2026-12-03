@@ -46,6 +46,7 @@ export interface CalendarEvent {
   color?: string;
   group?: string;
   originalTitle?: string;
+  originalStart?: string;
   id: string;
   connectionId: string;
   title: string;

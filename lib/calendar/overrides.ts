@@ -1,6 +1,6 @@
 import type { CalendarEvent } from "../types";
 import { applyRecurringSchedule, readEventDetails, readRecurringDetails } from "./event-edit.ts";
-export type CalendarRule = { connectionId:string; kind:"event"|"series"|"title"|"group"|"group-title"; key:string; label:string; title:string; color:string; hidden:number; details?:string };
+export type CalendarRule = { connectionId:string; kind:"event"|"series"|"title"|"weekday"|"group"|"group-title"; key:string; label:string; title:string; color:string; hidden:number; details?:string };
 export type NativeCalendarConfig = {id:"lifemap";name:string;color:string;rules:CalendarRule[]};
 export const nativeCalendarDefaults:NativeCalendarConfig={id:"lifemap",name:"Lifemap",color:"#27845e",rules:[]};
 export function nativeGroupColor(title:string,rules:CalendarRule[]) {
@@ -11,12 +11,47 @@ export function nativeGroupColor(title:string,rules:CalendarRule[]) {
 export function eventTitleKey(title: string) {
   return title.trim().toLocaleLowerCase("de-DE");
 }
-export function hasMatchingCalendarTitle(events: CalendarEvent[], event: CalendarEvent) {
-  const key = eventTitleKey(event.originalTitle || event.title);
-  return !event.seriesId && !!key && key.length <= 240 && events.some((other) =>
-    other.connectionId === event.connectionId && other.id !== event.id && !other.seriesId &&
-    eventTitleKey(other.originalTitle || other.title) === key
-  );
+const weekdays=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const weekdayFormatters=new Map<string,Intl.DateTimeFormat>();
+function sourceDay(event:CalendarEvent,zone:string) {
+  const start=event.originalStart || event.start;
+  const timeZone=start.length===10?"UTC":zone;
+  let formatter=weekdayFormatters.get(timeZone);
+  if(!formatter){
+    try {formatter=new Intl.DateTimeFormat("en-CA",{timeZone,weekday:"short",year:"numeric",month:"2-digit",day:"2-digit"});}
+    catch {return null;}
+    if(weekdayFormatters.size>=64)weekdayFormatters.clear();
+    weekdayFormatters.set(timeZone,formatter);
+  }
+  const date=new Date(start);
+  if(!Number.isFinite(date.valueOf()))return null;
+  const parts=Object.fromEntries(formatter.formatToParts(date).map(part=>[part.type,part.value]));
+  return {weekday:parts.weekday,date:`${parts.year}-${parts.month}-${parts.day}`};
+}
+export function calendarWeekdayKey(event:CalendarEvent,zone:string) {
+  const title=eventTitleKey(event.originalTitle || event.title);
+  if(event.seriesId || !title || title.length>300 || !zone || zone.length>80)return null;
+  const day=sourceDay(event,zone);
+  return day?{key:JSON.stringify([zone,day.weekday,title]),date:day.date}:null;
+}
+export function readCalendarWeekdayKey(value:string):[string,string,string]|null {
+  try {
+    const raw=JSON.parse(value);
+    if(Array.isArray(raw) && raw.length===3 && raw.every(part=>typeof part==="string") &&
+      raw[0] && raw[0].length<=80 && weekdays.includes(raw[1]) && raw[2] && raw[2].length<=300) return [raw[0],raw[1],raw[2]];
+  }catch{}
+  return null;
+}
+export function hasMatchingCalendarWeekday(events: CalendarEvent[], event: CalendarEvent, zone:string) {
+  const reference=calendarWeekdayKey(event,zone);
+  if(!reference)return false;
+  const title=eventTitleKey(event.originalTitle || event.title);
+  return events.some(other=>{
+    if(other.connectionId!==event.connectionId || other.id===event.id || other.seriesId ||
+      eventTitleKey(other.originalTitle || other.title)!==title)return false;
+    const candidate=calendarWeekdayKey(other,zone);
+    return candidate?.key===reference.key && candidate.date!==reference.date;
+  });
 }
 export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[]) {
   const byCalendar=new Map<string,CalendarRule[]>();
@@ -26,16 +61,20 @@ export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[])
       if(rule.kind==="event")return rule.key===event.id;
       if(rule.kind==="series")return rule.key===event.seriesId;
       const title=eventTitleKey(event.originalTitle||event.title);
+      if(rule.kind==="weekday"){
+        const pattern=readCalendarWeekdayKey(rule.key);
+        return !event.seriesId && !!pattern && title===pattern[2] && sourceDay(event,pattern[0])?.weekday===pattern[1];
+      }
       if(rule.kind==="group-title")return title===rule.key;
       return rule.kind==="title" ? !event.seriesId && title===rule.key : title.includes(rule.key);
     });
     if(matches.some((r)=>r.hidden))return [];
-    const ordered=[...matches.filter((r)=>r.kind==="group"),...matches.filter((r)=>r.kind==="group-title"),...matches.filter((r)=>r.kind==="series" || r.kind==="title"),...matches.filter((r)=>r.kind==="event")];
+    const ordered=[...matches.filter((r)=>r.kind==="group"),...matches.filter((r)=>r.kind==="group-title"),...matches.filter((r)=>r.kind==="series" || r.kind==="title"),...matches.filter((r)=>r.kind==="weekday"),...matches.filter((r)=>r.kind==="event")];
     return [ordered.reduce((e,r)=>{
       let details={};
       if(r.details)try{
         const stored=JSON.parse(r.details);
-        if(r.kind==="series" || r.kind==="title"){
+        if(r.kind==="series" || r.kind==="title" || r.kind==="weekday"){
           const {schedule,...fields}=readRecurringDetails(stored);
           details=schedule?{...fields,...applyRecurringSchedule(e,schedule)}:fields;
         }else details=readEventDetails(stored);
