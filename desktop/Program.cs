@@ -25,6 +25,8 @@ internal static class Program
         };
         var paper = Color.FromArgb(238, 242, 237);
         window.BackColor = paper;
+        using var content = new Panel { Dock = DockStyle.Fill, BackColor = paper };
+        window.Controls.Add(content);
         using var startup = new TableLayoutPanel
         {
             BackColor = paper, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
@@ -43,7 +45,7 @@ internal static class Program
         };
         startup.Controls.Add(message, 0, 1);
         startup.Controls.Add(retry, 0, 2);
-        window.Controls.Add(startup);
+        content.Controls.Add(startup);
         using var menu = new MenuStrip();
         using var account = new ToolStripMenuItem("Konto");
         using var online = new ToolStripMenuItem("Mit Google online öffnen …") { Enabled = false };
@@ -51,7 +53,7 @@ internal static class Program
         account.DropDownItems.AddRange(new[] { online, local });
         menu.Items.Add(account);
         window.MainMenuStrip = menu;
-        if (!checkOnly) window.Controls.Add(menu);
+        window.Controls.Add(menu);
 
         WebView2? view = null;
         Uri? onlineOrigin = null;
@@ -108,7 +110,7 @@ internal static class Program
 
                 var browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = paper, Visible = false };
                 view = browser;
-                window.Controls.Add(browser);
+                content.Controls.Add(browser);
                 startup.BringToFront();
                 var profile = Path.Combine(project, "data", "desktop", "webview");
                 addressFile = Path.Combine(project, "data", "desktop", "online-origin.txt");
@@ -158,17 +160,18 @@ internal static class Program
                 {
                     if (!e.IsSuccess && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                     navigationTimer.Stop();
-                    if (checkOnly)
-                    {
-                        outcome = e.IsSuccess && core.DocumentTitle.StartsWith("Lifemap", StringComparison.Ordinal) ? 0 : 1;
-                        window.Close();
-                    }
-                    else if (e.IsSuccess)
+                    if (e.IsSuccess)
                     {
                         browser.Visible = true;
                         startup.Visible = false;
                     }
-                    else
+                    if (checkOnly)
+                    {
+                        var layoutFits = content.Top >= menu.Bottom && browser.Bounds == content.ClientRectangle;
+                        outcome = e.IsSuccess && layoutFits && core.DocumentTitle.StartsWith("Lifemap", StringComparison.Ordinal) ? 0 : 1;
+                        window.Close();
+                    }
+                    else if (!e.IsSuccess)
                     {
                         ShowFailure("Der Kalender konnte nicht geladen werden.");
                     }
