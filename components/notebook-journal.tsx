@@ -149,19 +149,24 @@ function JournalMoodRow({date,value,stored,save}:{
         const entry=readJournalMoodEntry(date,updated);
         if(!entry || describeJournalMood(entry).length<=journalMoodReasonLimit)setText(updated);
       }} onBlur={()=>void flush()}/>}
-    {(mood || points.pro.length>0 || points.contra.length>0) && <div className="journal-mood-points" data-editing={editing || undefined}>
+    {(editing || points.pro.some(item=>item.trim()) || points.contra.some(item=>item.trim())) &&
+      <div className="journal-mood-points" data-editing={editing || undefined}>
       {(["pro","contra"] as const).map(side=>{
         const rows=points[side];
-        const label=side==="pro"?"Pro":"Contra";
+        const label=side==="pro"?"Positiver Punkt":"Negativer Punkt";
+        const editPoint=(index:number)=>{
+          if(!rows.length && !changePoints({...points,[side]:[""]}))return;
+          setEditing(true);focusPoint(side,index);
+        };
         return <div key={side} className="journal-mood-list" data-side={side}>
-          {editing && rows.length ? <span className="journal-mood-list-title">{label}</span> :
-            <button type="button" className="journal-mood-list-title" onClick={()=>{
-              if(!rows.length)changePoints({...points,[side]:[""]});
-              setEditing(true);focusPoint(side,Math.max(0,rows.length-1));
-            }}>{label}</button>}
+          {editing && rows.length===0 &&
+            <button type="button" className="journal-mood-point journal-mood-add"
+              aria-label={`${label} hinzufügen`} onClick={()=>editPoint(0)}>
+              <span className="journal-mood-dot" aria-hidden="true"/>
+            </button>}
           {editing ? rows.map((item,index)=><label className="journal-mood-point" key={index}>
-            <span aria-hidden="true"/>
-            <textarea rows={1} aria-label={`${label}, Punkt ${index+1}`} data-mood-point={`${side}:${index}`} value={item}
+            <span className="journal-mood-dot" aria-hidden="true"/>
+            <textarea rows={1} aria-label={`${label} ${index+1}`} data-mood-point={`${side}:${index}`} value={item}
               onChange={event=>{
                 const next=[...rows];next[index]=event.target.value;changePoints({...points,[side]:next});
               }}
@@ -183,9 +188,10 @@ function JournalMoodRow({date,value,stored,save}:{
                   }
                 }
               }} onBlur={()=>void flush()}/>
-          </label>) : rows.filter(item=>item.trim()).map((item,index)=><div className="journal-mood-point" key={index}>
-            <span aria-hidden="true"/><p>{item}</p>
-          </div>)}
+          </label>) : rows.map((item,index)=>item.trim() && <button type="button"
+            className="journal-mood-point journal-mood-point-read" key={index} onClick={()=>editPoint(index)}>
+            <span className="journal-mood-dot" aria-hidden="true"/><span className="journal-mood-point-text">{item}</span>
+          </button>)}
         </div>;
       })}
       {editing && <button className="journal-mood-finish" type="button" style={{top:saveTop}} aria-label="Stimmung speichern und weiterschreiben" title="Speichern und weiterschreiben" onClick={()=>void finish()}>

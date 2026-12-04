@@ -8518,18 +8518,20 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-mood-list {padding-inline:6px; min-width:0;}
 .journal-mood-list + .journal-mood-list {border-inline-start:1px solid var(--journal-border);}
-.journal-mood-list-title {
-  display:block; border:0; background:none; padding:0; color:var(--muted);
-  font-size:.84em; font-weight:650; line-height:var(--journal-rule-step);
-}
-button.journal-mood-list-title:hover {color:var(--ink);}
 .journal-mood-point {display:grid; grid-template-columns:10px minmax(0,1fr); align-items:start;}
-.journal-mood-point > span {
+.journal-mood-point > .journal-mood-dot {
   width:6px; height:6px; margin-block-start:calc((var(--journal-rule-step) - 6px)/2);
   background:#4d8c62; border-radius:50%;
 }
-.journal-mood-list[data-side=contra] .journal-mood-point > span {background:#bc645f;}
-.journal-mood-point p {margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:var(--journal-rule-step);}
+.journal-mood-list[data-side=contra] .journal-mood-dot {background:#bc645f;}
+.journal-mood-point-text {white-space:pre-wrap; overflow-wrap:anywhere; line-height:var(--journal-rule-step);}
+button.journal-mood-point {
+  width:100%; min-height:var(--journal-rule-step); padding:0; border:0;
+  background:transparent; color:inherit; font:inherit; text-align:start;
+}
+button.journal-mood-point-read {cursor:text;}
+button.journal-mood-add {width:24px; opacity:.5;}
+button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .journal-mood-finish {
   position:absolute; z-index:2; inset:0 2px auto auto; width:27px; height:24px;
   display:grid; place-items:center; padding:0; border-radius:7px; color:var(--green);
