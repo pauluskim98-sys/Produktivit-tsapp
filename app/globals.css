@@ -8217,7 +8217,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 }
 .journal-layer .journal-body {flex:1 1 auto; min-height:0; max-height:none;}
 .journal-layer .journal-page .planner-notepad {min-height:clamp(240px,42dvh,520px);}
-.journal-page .notebook-title {border-bottom:1px solid var(--line); border-radius:0; margin-bottom:8px;}
 .journal-sticker > input {min-width:0; width:100%;}
 .lifemap-notes-frame .journal-layer {z-index:1010;}
 .lifemap-notes-frame .journal-layer .notebook-journal,.lifemap-notes-frame .journal-layer .notebook-journal * {visibility:visible;}
@@ -8289,7 +8288,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   border:1px solid var(--line);
   border-radius:9px; padding:16px 19px;
 }
-.journal-writing .notebook-title {font:inherit; font-size:21px; font-weight:700; letter-spacing:-.025em; background:transparent;}
 .journal-writing .rich-note-field {line-height:1.65;}
 .calendar-bottom-notes .notebook-journal-slot {grid-area:editor; align-self:stretch; min-width:0; min-height:0; overflow:auto;}
 .journal-inline {min-height:0; min-width:0;}
@@ -8322,12 +8320,14 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .journal-writing .note-text-column {
   background:repeating-linear-gradient(transparent 0 calc(var(--journal-rule-step) - 1px),var(--journal-rule) 0 var(--journal-rule-step));
 }
-.journal-writing .notebook-title-row {display:flex;align-items:center;gap:5px;min-height:var(--journal-rule-step);padding:0 4px;}
-.journal-writing .notebook-title-row .notebook-title {
-  width:auto;min-width:3ch;max-width:100%;field-sizing:content;
-  height:var(--journal-rule-step);line-height:var(--journal-rule-step);
-  margin:0; padding:0; border:none; border-radius:0;
+.journal-date-heading-row {
+  display:flex;align-items:center;gap:6px;min-height:var(--journal-rule-step);padding:0 4px;
 }
+.journal-date-heading {
+  min-width:0;margin:0;font:inherit;font-size:clamp(16px,2.4vw,21px);font-weight:700;
+  letter-spacing:-.02em;line-height:var(--journal-rule-step);
+}
+.journal-week-context {color:var(--muted);font-size:.76em;font-weight:450;letter-spacing:0;}
 .journal-writing .rich-note-field {
   min-height:var(--journal-rule-step); line-height:var(--journal-rule-step);
   padding:0 4px; border-radius:0;
@@ -8337,7 +8337,7 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .journal-date > .journal-date-arrow {display:grid;place-items:center;min-inline-size:34px;min-block-size:26px;}
 .journal-writing .journal-date-grid {right:0; left:auto; width:min(380px,62vw);}
 @media(max-width:560px){
-  .journal-writing .notebook-title-row {gap:3px; padding-inline:0;}
+  .journal-date-heading-row {gap:3px; padding-inline:0; flex-wrap:wrap;}
   .journal-writing .journal-date {gap:0; font-size:9px;}
   .journal-writing .journal-date > button {padding-inline:1px;}
   .journal-date > .journal-date-arrow {min-inline-size:28px;}

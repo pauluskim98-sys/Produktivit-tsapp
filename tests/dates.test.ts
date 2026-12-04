@@ -4,6 +4,7 @@ import {
   addDays,
   dateKey,
   isDateKey,
+  journalDayHeading,
   monday,
   parseDate,
   relativeCalendarDay,
@@ -27,4 +28,21 @@ test("Kalendertage bleiben bei Sommerzeitwechsel stabil", () => {
   assert.ok(isDateKey("2028-02-29"));
   assert.ok(!isDateKey("2026-02-29"));
   assert.ok(!isDateKey("2026-13-01"));
+});
+
+test("journal headings give a weekday and relative calendar week", () => {
+  const today = "2026-12-04";
+  assert.deepEqual(journalDayHeading("2026-12-04",today),{weekday:"Freitag",context:"",relative:true});
+  assert.equal(journalDayHeading("2026-11-29",today).context,"letzte Woche");
+  assert.equal(journalDayHeading("2026-11-17",today).context,"vor 2 Wochen");
+  assert.equal(journalDayHeading("2026-12-08",today).context,"nächste Woche");
+  assert.equal(journalDayHeading("2026-12-15",today).context,"übernächste Woche");
+  assert.equal(journalDayHeading("2026-12-22",today).context,"in 3 Wochen");
+  assert.equal(journalDayHeading("2027-01-19",today).context,"in 7 Wochen");
+});
+test("journal headings use the week within the month from eight weeks away", () => {
+  assert.deepEqual(journalDayHeading("2027-01-26","2026-12-04"),{weekday:"Dienstag",context:"4. Woche Januar",relative:false});
+  assert.deepEqual(journalDayHeading("2026-01-13","2026-12-04"),{weekday:"Dienstag",context:"2. Woche Januar",relative:false});
+  assert.deepEqual(journalDayHeading("2027-03-09","2026-12-04"),{weekday:"Dienstag",context:"2. Woche März",relative:false});
+  assert.deepEqual(journalDayHeading("2026-10-06","2026-12-04"),{weekday:"Dienstag",context:"1. Woche Oktober",relative:false});
 });

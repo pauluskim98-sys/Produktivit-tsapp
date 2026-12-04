@@ -3,18 +3,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
-import { addDays, dateKey, parseDate } from "@/lib/dates";
+import { addDays, dateKey, journalDayHeading, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import type { NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { legacyNoteTodoId, readNoteLines, serializeNoteLines, withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
+import PlannerNotepad, { legacyNoteTodoId, readNoteLines, withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
 import { builtInJournalStickers, decisionSticker, learningsSticker, journalFieldKey, journalFreeLineKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalLayout, readJournalMoodEntry, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
 import NotebookMoodPicker, { journalMoodFace } from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
-import { sliceNoteRuns } from "@/lib/note-format";
 import { record } from "@/lib/client-history";
 import { journalHiddenKey } from "@/lib/journal-layout";
 import { describeJournalMood, journalMoodReasonLimit, updateJournalMood, type JournalMoodPoints } from "@/lib/journal-layout";
@@ -31,17 +30,8 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
   value:string;date:string;preferences:NotePreferences;dateControls:ReactNode;save:(text:string)=>Promise<void>;
   mood:ReactNode;sections:ReactNode;swipeDays:boolean;registerSelection?:RegisterNotebookSelection;
 }) {
-  const headedValue=useMemo(()=>{
-    const [first,...rest]=readNoteLines(value);
-    const newline=first.text.indexOf("\n");
-    if(newline<0)return value;
-    return serializeNoteLines([
-      {text:first.text.slice(0,newline),box:false},
-      {...first,text:first.text.slice(newline+1),runs:first.runs && sliceNoteRuns(first.runs,newline+1,first.text.length)},
-      ...rest,
-    ]);
-  },[value]);
-  const {text,setText,flush,error}=useAutosaveText(headedValue,save,`lifemap-journal-draft:${date}`);
+  const heading=journalDayHeading(date,dateKey(new Date()));
+  const {text,setText,flush,error}=useAutosaveText(value,save,`lifemap-journal-draft:${date}`);
   const selectionKey=journalPageKey(date);
   useEffect(()=>{
     registerSelection?.(selectionKey,async ids=>{
@@ -55,8 +45,6 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
   return <div className="journal-writing" data-journal-day-swipe={swipeDays || undefined} onClick={event=>{
     const target=event.target as Element;
     if(target.closest("input,textarea,button,a,[contenteditable],[role=menu]"))return;
-    const title=event.currentTarget.querySelector<HTMLInputElement>(".notebook-title");
-    if(title && !title.value.trim()){title.focus();return;}
     const field=Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".rich-note-field")).at(-1);
     if(!field)return;
     field.focus();
@@ -68,7 +56,15 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
     selection?.addRange(caret);
   }}>
     <PlannerNotepad value={text} onChange={setText} onBlur={flush} selectionKey={selectionKey} preferences={{...preferences,size:preferences.size+3}}
-      label={`Tagebuch am ${dateLabel(date)}`} compact titled titleTrailing={dateControls} afterTitle={mood} afterText={sections}/>
+      label={`Tagebuch am ${dateLabel(date)}`} compact beforeText={<>
+        <div className="journal-date-heading-row">
+          <h2 className="journal-date-heading">{heading.weekday}{heading.context && <>
+            {" "}<span className="journal-week-context">{heading.relative && "– "}{heading.context}</span>
+          </>}</h2>
+          {dateControls}
+        </div>
+        {mood}
+      </>} afterText={sections}/>
     {error && <p role="alert">{error}</p>}
   </div>;
 }

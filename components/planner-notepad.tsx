@@ -4,7 +4,7 @@ import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
 import ColorSwatches from "@/components/color-swatches";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { ChevronLeft, ChevronRight, Paperclip } from "lucide-react";
 import type { Todo } from "@/lib/types";
@@ -95,7 +95,7 @@ export function noteWithTasks(value:string,todos:Todo[],titled=false) {
   const next=prefix+JSON.stringify([...lines,...todos.filter((todo)=>!lines.some((line)=>line.taskId===todo.id)).map((todo)=>({text:todo.title,box:false,taskId:todo.id}))]);
   if(next.length>10000)throw new Error("Die Notiz ist voll.");return next;
 }
-export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, titleTrailing, afterTitle, afterText }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; titleTrailing?:React.ReactNode; afterTitle?:React.ReactNode; afterText?:React.ReactNode }) {
+export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, beforeText, afterText }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; beforeText?:React.ReactNode; afterText?:React.ReactNode }) {
   const latest = useRef(value); latest.current = value;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -277,7 +277,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
               event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>(".rich-note-field")?.focus();
             }
           }}/>;
-          return titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
+          return title;
         }
         if(line.taskId && tasks && onTaskOpen){
           const todo=tasks.find((item)=>item.id===line.taskId && item.tags.includes("stored") && noteDate && item.tags.includes(parkedNoteTag(noteDate)));
@@ -481,9 +481,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         if(event.target!==event.currentTarget)return;
         const last=Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".rich-note-field,textarea,input.notebook-title")).at(-1);
         last?.focus();
-    }}>{lines.map((line,index)=>index===0 && afterTitle
-      ? <Fragment key={index}>{renderLine(line,index)}{afterTitle}</Fragment>
-      : renderLine(line,index))}{afterText}</div>}
+    }}>{beforeText}{lines.map(renderLine)}{afterText}</div>}
       {lines.map(({mood})=>mood && <div className="notebook-mood-entry" key={mood.date}>
         <span aria-hidden="true" style={{backgroundColor:moodPresentation(mood).color}}/>
         <time dateTime={mood.date}>{mood.date.split("-").reverse().join(".")}</time>

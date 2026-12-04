@@ -41,3 +41,25 @@ export function relativeCalendarDay(day: string, today: string): string {
   if (rest) parts.push(rest === 1 ? "1 Tag" : `${rest} Tagen`);
   return `${days > 0 ? "in" : "vor"} ${parts.join(" und ")}`;
 }
+
+const journalWeekday = new Intl.DateTimeFormat("de-DE", { weekday: "long" });
+const journalMonth = new Intl.DateTimeFormat("de-DE", { month: "long" });
+
+export function journalDayHeading(day: string, today: string) {
+  const date = parseDate(day);
+  const weekStart = (value: Date) => Date.parse(dateKey(monday(value)) + "T00:00:00Z");
+  const weeks = (weekStart(date) - weekStart(parseDate(today))) / 604_800_000;
+  const weekday = journalWeekday.format(date);
+
+  if (Math.abs(weeks) >= 8) {
+    const weekOfMonth = Math.ceil(date.getDate() / 7);
+    return { weekday, context: `${weekOfMonth}. Woche ${journalMonth.format(date)}`, relative: false };
+  }
+  const context = weeks === -1 ? "letzte Woche"
+    : weeks < -1 ? `vor ${-weeks} Wochen`
+    : weeks === 1 ? "nächste Woche"
+    : weeks === 2 ? "übernächste Woche"
+    : weeks > 2 ? `in ${weeks} Wochen`
+    : "";
+  return { weekday, context, relative: true };
+}
