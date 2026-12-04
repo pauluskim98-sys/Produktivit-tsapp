@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseAppointmentInput, parseRecurringAppointmentInput } from "../lib/appointment-input.ts";
+import { appointmentSpanKey, parseAppointmentInput, parseRecurringAppointmentInput, parseTypedAppointmentTitle } from "../lib/appointment-input.ts";
 test("every-other-week wording is removed from the title and supplies an interval",()=>{
   const parsed=parseRecurringAppointmentInput("Training dienstags jede zweite Woche um 11","2026-12-02");
   assert.equal(parsed.title,"Training");
@@ -186,4 +186,26 @@ test("recurring input keeps recognition ranges relative to the editable title",(
   assert.deepEqual(result.spans.map(span=>[span.kind,text.slice(span.start,span.end)]),[
     ["repeat","jeden Tag"],["time","um 12:30"],
   ]);
+});
+
+test("typed appointments keep weekday syllables, prefixes and words within a title",()=>{
+  for(const title of ["Frühstück", "Frühling Frühlingsferien", "Fr Team", "Mail an Fr Müller", "Prüfung Fr_2", "Lernen am Donnerstag Abendkurs"]){
+    const parsed=parseTypedAppointmentTitle(title,base);
+    assert.equal(parsed.title,title);
+    assert.equal(parsed.plannedDate,undefined,title);
+  }
+  const parsed=parseTypedAppointmentTitle("Frühstück Fr um 9",base);
+  assert.deepEqual([parsed.title,parsed.plannedDate,parsed.time],["Frühstück","2026-10-16","09:00"]);
+  assert.equal(parseTypedAppointmentTitle("Fr Team 10:00",base).title,"Fr Team");
+});
+test("dismissing a title token keeps the text and applies the other schedule details",()=>{
+  const text="Frühstück Fr um 9";
+  const parsed=parseTypedAppointmentTitle(text,base);
+  const [date,clock]=parsed.spans;
+  assert.equal(text.slice(date.start,date.end),"Fr");
+  const ignored=new Set([appointmentSpanKey(text,date)]);
+  const result=parseTypedAppointmentTitle(text,base,base,ignored);
+  assert.deepEqual([result.title,result.plannedDate,result.time],["Frühstück Fr",undefined,"09:00"]);
+  ignored.add(appointmentSpanKey(text,clock));
+  assert.equal(parseTypedAppointmentTitle(text,base,base,ignored).title,text);
 });

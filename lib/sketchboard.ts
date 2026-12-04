@@ -1,4 +1,7 @@
 import type { Node, Edge, Viewport } from "@xyflow/react";
+export const boardPreferenceKey = "lifemap-board-tools";
+export const boardTabOptionsKey = "lifemap-tab-options";
+export const defaultBoardAccent = "#426a51";
 export const connectionWeight = 1.85;
 export const maximumBoardZoom = 8;
 export const minimumBoardZoom = 0.000001;

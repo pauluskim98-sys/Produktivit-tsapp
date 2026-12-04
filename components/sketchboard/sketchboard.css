@@ -613,12 +613,6 @@
   :is(.react-flow__pane, .react-flow__node, .react-flow__selection) {
   cursor: var(--cursor-calendar, crosshair) !important;
 }
-.lm-app {
-  --cursor-calendar:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M12 3v18M3 12h18' stroke='white' stroke-width='3'/%3E%3Cpath d='M12 3v18M3 12h18' stroke='%2333453c'/%3E%3C/svg%3E")
-      12 12,
-    crosshair;
-}
 .lm-header .lm-board-tabs {
   order: -1;
   border: 0;

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { Plus, X } from "lucide-react";
 import { readNoteLines } from "./planner-notepad";
 import { notebookFolder } from "@/lib/notebook";
+import { boardPreferenceKey, boardTabOptionsKey, defaultBoardAccent } from "@/lib/sketchboard";
+
+const isBoardAccent=(value:unknown):value is string=>typeof value==="string" && /^#[0-9a-f]{6}$/i.test(value);
 
 export function notebookTitle(key: string, value: string) {
   if (notebookFolder(key))
@@ -52,6 +55,7 @@ export default function NotebookNavigation({
   const [maps, setMaps] = useState<
     { id: string; title: string; color: string }[]
   >([]);
+  const [boardColors,setBoardColors]=useState<{general?:string;tabs:Record<string,string>}>({tabs:{}});
   const [sizeTab, setSizeTab] = useState<string | null>(null);
   const [size, setSize] = useState(320);
   const resizeSession = useRef<AbortController | null>(null);
@@ -65,7 +69,22 @@ export default function NotebookNavigation({
       } catch {}
     };
     reload();
-    const onStorage=(event:StorageEvent)=>{if(event.key==="notebook-lifemaps")reload();};
+    const reloadColors=()=>{
+      try {
+        const general=JSON.parse(localStorage.getItem(boardPreferenceKey)||"{}")?.accent;
+        const options=JSON.parse(localStorage.getItem(boardTabOptionsKey)||"{}");
+        const tabs=Object.fromEntries(Object.entries(options ?? {}).flatMap(([id,settings])=>{
+          const accent=(settings as {accent?:unknown} | null)?.accent;
+          return isBoardAccent(accent)?[[id,accent]]:[];
+        }));
+        setBoardColors({general:isBoardAccent(general)?general:undefined,tabs});
+      }catch{}
+    };
+    reloadColors();
+    const onStorage=(event:StorageEvent)=>{
+      if(event.key==="notebook-lifemaps")reload();
+      if(event.key===boardPreferenceKey || event.key===boardTabOptionsKey)reloadColors();
+    };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [setMap]);
@@ -207,7 +226,7 @@ export default function NotebookNavigation({
         {maps.map((item) => (
           <div
             className="notebook-tab notebook-map-tab"
-            style={{ borderColor: item.color, color: item.color }}
+            style={{"--map-accent":boardColors.tabs[item.id] ?? boardColors.general ?? (isBoardAccent(item.color)?item.color:defaultBoardAccent)} as React.CSSProperties}
             key={item.id}
             data-active={map === item.id || undefined}
             onContextMenu={(e) => {

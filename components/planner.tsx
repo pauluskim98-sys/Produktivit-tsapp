@@ -40,7 +40,7 @@ import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initi
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { legacyNoteTodoId, notebookColumnHeading, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
+import PlannerNotepad, { copyNotebookLines, legacyNoteTodoId, notebookColumnHeading, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { CalendarEventEditor, CalendarOptions } from "./calendar-editor";
 import { useAutosaveText } from "./use-autosave-text";
 import TaskImportanceButtons from "./task-importance-buttons";
@@ -76,7 +76,7 @@ import {
   type ScreenshotEvent,
   type ScreenshotImport,
 } from "@/lib/screenshot-import";
-import { parseAppointmentInput, parseRecurringAppointmentInput } from "@/lib/appointment-input";
+import { appointmentSpanKey, parseAppointmentInput, parseRecurringAppointmentInput, parseTypedAppointmentTitle } from "@/lib/appointment-input";
 import { repeatDates } from "@/lib/repeat";
 import { usePanelSwipe } from "./use-panel-swipe";
 import DayPanel from "./day-panel";
@@ -93,6 +93,7 @@ import {
 import { eventPresentation } from "@/lib/subjects";
 import AiPlanner, { AiConnection } from "./ai-planner";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAnchoredCalendarPanel } from "./use-anchored-calendar-panel";
 import {
   DndContext,
   MeasuringStrategy,
@@ -1273,17 +1274,30 @@ export default function Planner() {
       target instanceof HTMLElement &&
       Boolean(target.closest("input,textarea,select,[contenteditable]"));
     const copy = (e: ClipboardEvent) => {
-      if (editable(e.target) || planning || settings || newOpen) return;
-      if (selectedIds.length > 1 && e.clipboardData) {
+      if (editable(e.target) || planning || settings || newOpen || !e.clipboardData) return;
+      const noteLines=selectedIds.flatMap(id=>{
+        const match=/^note-checkbox:(.+):(\d+)$/.exec(id);
+        if(!match)return [];
+        const [,key,index]=match;
+        const draft=localStorage.getItem("lifemap-notebook-draft:"+key);
+        const line=readNoteLines(draft ?? state.dayNotes[key] ?? "")[Number(index)];
+        return line && !line.taskId && (line.text || line.picture || line.heading) ? [line] : [];
+      });
+      if(noteLines.length === selectedIds.length && noteLines.length) {
         e.preventDefault();
-        groupClipboard.current = state.todos.filter((t) =>
-          selectedIds.includes(t.id),
-        );
-        e.clipboardData.setData(
-          "text/plain",
-          "RAUM_TASKS:" + JSON.stringify(groupClipboard.current),
-        );
-        setToast({ text: `${groupClipboard.current.length} Termine kopiert` });
+        copyNotebookLines(e.clipboardData,noteLines);
+        if(e.type==="cut")void deleteGroup().catch(handleError);
+        else setToast({text:noteLines.length===1?"Zeile kopiert":`${noteLines.length} Zeilen kopiert`});
+        return;
+      }
+      if(e.type==="cut")return;
+      if (selectedIds.length > 1) {
+        const tasks=state.todos.filter(t=>selectedIds.includes(t.id));
+        if(!tasks.length)return;
+        e.preventDefault();
+        groupClipboard.current = tasks;
+        e.clipboardData.setData("text/plain", "RAUM_TASKS:" + JSON.stringify(tasks));
+        setToast({ text: `${tasks.length} Termine kopiert` });
         return;
       }
       const todo = state.todos.find((t) => t.id === (selected || picked));
@@ -1379,11 +1393,13 @@ export default function Planner() {
     window.addEventListener("keydown", notesKey,true);
     window.addEventListener("keydown", key);
     document.addEventListener("copy", copy);
+    document.addEventListener("cut", copy);
     document.addEventListener("paste", paste);
     return () => {
       window.removeEventListener("keydown",notesKey,true);
       window.removeEventListener("keydown", key);
       document.removeEventListener("copy", copy);
+      document.removeEventListener("cut", copy);
       document.removeEventListener("paste", paste);
     };
   }, [
@@ -1393,6 +1409,7 @@ export default function Planner() {
     picked,
     state.todos,
     state.events,
+    state.dayNotes,
     calendarEventEdit,
     calendarDeleteOnly,
     zoneMode,
@@ -1437,8 +1454,10 @@ export default function Planner() {
       window.removeEventListener("raum-selection-delete", removeSelection);
     };
   }, [selectedIds, state.todos, state.events, calendarEventEdit, calendarDeleteOnly]);
+  const lastCalendarClick=useRef<{x:number;y:number}>(null);
   const [seriesQuestion, setSeriesQuestion] = useState<{
     title: string;
+    anchor: {x:number;y:number}|null;
     resolve: (all: boolean | null) => void;
   } | null>(null);
   const calendarClick = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1453,9 +1472,13 @@ export default function Planner() {
     },
     [],
   );
+  useDialog(!!seriesQuestion,"calendar-series-scope");
+  useDialog(!!deleteSeries,"calendar-delete-scope");
+  const seriesPanel=useAnchoredCalendarPanel(seriesQuestion?.anchor);
+  const deleteSeriesPanel=useAnchoredCalendarPanel(deleteSeries ? lastCalendarClick.current : null);
   const askSeries = (title: string) =>
     new Promise<boolean | null>((resolve) =>
-      setSeriesQuestion({ title, resolve }),
+      setSeriesQuestion({ title, resolve, anchor:lastCalendarClick.current }),
     );
   const mutate = async (body: unknown, ask = true) => {
     if (ask) {
@@ -2358,7 +2381,16 @@ export default function Planner() {
   return (
     <div
       className={`app-shell ${selectionMode ? "area-selection-mode" : ""}`}
+      tabIndex={-1}
       {...areaSelection.bind}
+      onPointerDownCapture={event=>{
+        lastCalendarClick.current={x:event.clientX,y:event.clientY};
+        areaSelection.bind.onPointerDownCapture(event);
+      }}
+      onPointerUp={event=>{
+        lastCalendarClick.current={x:event.clientX,y:event.clientY};
+        areaSelection.bind.onPointerUp(event);
+      }}
       onContextMenu={(event) => {
         if (event.defaultPrevented) return;
         const target = event.target as Element;
@@ -3310,7 +3342,7 @@ export default function Planner() {
         onDelete={async()=>setZones((await api("/api/zones",{action:"delete",id:zoneEdit.id})).zones)}/>}
       {calendarSettings && <CalendarOptions key={calendarSettings.id} connection={calendarSettings}
         onRefresh={async()=>{await Promise.all([load(),refreshNative()]);}} onClose={()=>setCalendarSettingsId(null)}/>}
-      {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}:${calendarScheduleDraft?.id ?? ""}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly}
+      {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}:${calendarScheduleDraft?.id ?? ""}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly} getAnchor={()=>lastCalendarClick.current}
         pendingSchedule={calendarScheduleDraft?.id===calendarEventEdit.id?calendarScheduleDraft.schedule:undefined}
         matchesWeekday={hasMatchingCalendarWeekday(state.events,calendarEventEdit,calendarTimeZone)} timeZone={calendarTimeZone}
         connection={state.connections.find((c)=>c.id===calendarEventEdit.connectionId)}
@@ -3343,6 +3375,18 @@ export default function Planner() {
             role="dialog"
             aria-modal="true"
             aria-label="Wiederholung ändern"
+            ref={seriesPanel}
+            onKeyDown={event=>{
+              if(event.key==="Escape"){
+                event.preventDefault();event.stopPropagation();
+                event.currentTarget.querySelector<HTMLButtonElement>(".icon-button")?.click();
+              }
+              if(!["ArrowUp","ArrowDown"].includes(event.key))return;
+              const options=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".secondary-button"));
+              const index=options.indexOf(document.activeElement as HTMLButtonElement);
+              event.preventDefault();
+              options[(index+(event.key==="ArrowDown"?1:options.length-1)+options.length)%options.length]?.focus();
+            }}
             className="series-delete"
           >
             <button
@@ -3360,6 +3404,7 @@ export default function Planner() {
             {[false, true].map((all) => (
               <button
                 key={String(all)}
+                data-initial-focus={!all || undefined}
                 className="secondary-button"
                 onClick={() => {
                   seriesQuestion.resolve(all);
@@ -3378,6 +3423,18 @@ export default function Planner() {
             role="dialog"
             aria-modal="true"
             aria-label="Termingruppe löschen"
+            ref={deleteSeriesPanel}
+            onKeyDown={event=>{
+              if(event.key==="Escape"){
+                event.preventDefault();event.stopPropagation();
+                event.currentTarget.querySelector<HTMLButtonElement>(".icon-button")?.click();
+              }
+              if(!["ArrowUp","ArrowDown"].includes(event.key))return;
+              const options=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".secondary-button"));
+              const index=options.indexOf(document.activeElement as HTMLButtonElement);
+              event.preventDefault();
+              options[(index+(event.key==="ArrowDown"?1:options.length-1)+options.length)%options.length]?.focus();
+            }}
             className="series-delete"
           >
             <button
@@ -3396,6 +3453,7 @@ export default function Planner() {
             ].map(([scope, label]) => (
               <button
                 key={scope}
+                data-initial-focus={scope==="one" || undefined}
                 className="secondary-button"
                 onClick={async () => {
                   try {
@@ -3803,16 +3861,35 @@ function Detail({
   };
   const imported = (field: string) =>
     importedFields.includes(field) ? true : undefined;
+  const [ignoredTitleDetails,setIgnoredTitleDetails]=useState<ReadonlySet<string>>(()=>new Set());
+  const [selectedTitleDetail,setSelectedTitleDetail]=useState<string|null>(null);
+  const titleField=useRef<HTMLTextAreaElement>(null);
   const readTitle = (raw=draft.title) => {
     const text=titleSuggestions ? parseQuadrant(raw).title : raw;
     if(!isNew && raw===todo.title)return {
       title:raw,description:"",plannedDate:undefined,time:undefined,duration:undefined,location:undefined,repeatDays:[] as number[],repeatInterval:1,spans:[],
     };
-    const parsed=parseRecurringAppointmentInput(text,draft.plannedDate || dateKey(new Date()),dateKey(new Date()));
+    const today=dateKey(new Date());
+    const date=draft.plannedDate || today;
+    const parsed=screenshot && !ignoredTitleDetails.size
+      ? parseRecurringAppointmentInput(text,date,today)
+      : parseTypedAppointmentTitle(text,date,today,ignoredTitleDetails);
     const offset=titleSuggestions ? raw.length-raw.trimStart().length : 0;
     return {...parsed,spans:parsed.spans.map(span=>({...span,start:span.start+offset,end:span.end+offset}))};
   };
   const recognized=readTitle();
+  const dismissTitleDetail=()=>{
+    if(!selectedTitleDetail)return;
+    setIgnoredTitleDetails(previous=>new Set([...previous,selectedTitleDetail]));
+    setSelectedTitleDetail(null);
+    titleField.current?.focus({preventScroll:true});
+  };
+  const selectTitleDetail=(field:HTMLTextAreaElement)=>{
+    const caret=field.selectionStart;
+    const span=field.selectionStart===field.selectionEnd && recognized.spans.find(span=>span.start<=caret && span.end>=caret);
+    setSelectedTitleDetail(span ? appointmentSpanKey(draft.title,span) : null);
+    if(span) setTitleChoicesOpen(false);
+  };
   const recurrenceDate=recognized.plannedDate || draft.plannedDate;
   const recurrenceDays=repeatDays ?? (recognized.repeatDays.length ? recognized.repeatDays :
     repeatInterval!==null && recurrenceDate ? [(parseDate(recurrenceDate).getDay()+6)%7] : []);
@@ -4170,10 +4247,12 @@ function Detail({
             <div className="appointment-title-input">
             {recognized.spans.length>0 && <div className="appointment-title-highlights" aria-hidden="true">
               <div ref={titleHighlight}>{highlightedTitle}{recognized.spans.map((span,index)=>
-                <span key={span.start}><mark data-kind={span.kind}>{draft.title.slice(span.start,span.end)}</mark>
+                <span key={span.start}><mark data-kind={span.kind} data-token-active={selectedTitleDetail===appointmentSpanKey(draft.title,span) || undefined}>{draft.title.slice(span.start,span.end)}</mark>
                   {draft.title.slice(span.end,recognized.spans[index+1]?.start ?? draft.title.length)}</span>)}{"\n"}</div>
             </div>}
             <textarea
+              ref={titleField}
+              onClick={event=>selectTitleDetail(event.currentTarget)}
               onScroll={event=>{if(titleHighlight.current)titleHighlight.current.style.transform=`translateY(${-event.currentTarget.scrollTop}px)`;}}
               data-initial-focus
               data-title-field
@@ -4188,8 +4267,12 @@ function Detail({
               aria-controls="task-template-options"
               onFocus={()=>setTitleChoicesOpen(true)}
               onBlur={()=>window.setTimeout(()=>setTitleChoicesOpen(false),130)}
-              onChange={(e) => {update({title:e.target.value});setChosenTemplate(null);setTitleChoicesOpen(true);setTitleIndex(-1);}}
+              onChange={(e) => {update({title:e.target.value});setSelectedTitleDetail(null);if(!e.target.value.trim())setIgnoredTitleDetails(new Set());setChosenTemplate(null);setTitleChoicesOpen(true);setTitleIndex(-1);}}
               onKeyDown={(e) => {
+                if(selectedTitleDetail && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase()==="x"){
+                  e.preventDefault();e.stopPropagation();dismissTitleDetail();return;
+                }
+                if(e.key.startsWith("Arrow") || e.key==="Escape")setSelectedTitleDetail(null);
                 if(!e.nativeEvent.isComposing && visibleChoices.length && ["ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();e.stopPropagation();setTitleIndex(index=>index<0?(e.key==="ArrowDown"?0:visibleChoices.length-1):(index+(e.key==="ArrowDown"?1:visibleChoices.length-1))%visibleChoices.length);return;}
                 if(e.key==="Escape"&&titleChoicesOpen){e.preventDefault();e.stopPropagation();setTitleChoicesOpen(false);return;}
                 if(!e.nativeEvent.isComposing&&e.key==="Enter"&&titleIndex>=0&&visibleChoices[titleIndex]){e.preventDefault();e.stopPropagation();chooseTemplate(visibleChoices[titleIndex]);return;}
@@ -4265,6 +4348,8 @@ function Detail({
               {recognized.time && <span>{recognized.time} Uhr</span>}
               {recognized.duration && <span>{recognized.duration} Min.</span>}
               {recognized.repeatDays.length>0 && <span>{recurrenceInterval>1?`Alle ${recurrenceInterval} Wochen · `:""}{recognized.repeatDays.length===7?"Täglich":recognized.repeatDays.map((day)=>DAYS[day].slice(0,2)).join(", ")} · {repeatWeeks} Wochen</span>}
+              {selectedTitleDetail && <button className="appointment-ignore-token" type="button" onMouseDown={event=>event.preventDefault()}
+                onClick={dismissTitleDetail} aria-label="Angabe als Teil des Titels behalten" title="Als Teil des Titels behalten (X)"><X size={14}/></button>}
             </div>
           )}
           {visibleChoices.length>0 && <div className="task-template-options" data-favorites={!draft.title.trim() || undefined} id="task-template-options" role="listbox" aria-label="Gespeicherte Aufgaben">
@@ -4835,7 +4920,7 @@ function Detail({
             )}
           </div>
         </div>
-        <div className="detail-bottom">
+        {(!isNew || screenshot) && <div className="detail-bottom">
           {!isNew && <>
           <IconButton
             title="Aufgabe löschen"
@@ -4848,28 +4933,16 @@ function Detail({
             {saved ? "Gespeichert" : dirty ? "Ungespeicherte Änderungen" : ""}
           </span>
           </>}
-          <button
+          {screenshot && <button
             type="button"
             className="primary-button"
-            disabled={
-              saving || readingImage || travelBusy || !draft.title.trim()
-            }
-            onClick={async () => {
-              if (await persist()) {
-                if (isNew) beginClose();
-              }
-            }}
+            disabled={saving || readingImage || travelBusy || !draft.title.trim()}
+            onClick={async()=>{if(await persist() && isNew)beginClose();}}
           >
-            {saving ? (
-              <Loader2 size={15} className="spin" />
-            ) : (
-              <Check size={15} />
-            )}
-            {screenshot
-              ? "Screenshot übernehmen"
-              : isNew ? "Aufgabe speichern" : "Speichern"}
-          </button>
-        </div>
+            {saving ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+            Screenshot übernehmen
+          </button>}
+        </div>}
       </aside>
     </div>
   );

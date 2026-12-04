@@ -50,6 +50,14 @@ export function withNotebookMood(value:string,mood:NotebookMood|null,date:string
 export function serializeNoteLines(lines:Line[]){
   return prefix+JSON.stringify(lines.length ? lines : [blank()]);
 }
+const notebookClipboardType="application/x-lifemap-notebook-lines";
+let copiedNotebookLines:{token:string;lines:Line[]}|undefined;
+export function copyNotebookLines(clipboard:DataTransfer, lines:Line[]) {
+  const token=crypto.randomUUID();
+  copiedNotebookLines={token,lines:structuredClone(lines)};
+  clipboard.setData(notebookClipboardType,token);
+  clipboard.setData("text/plain",lines.map(line=>line.text || line.picture?.name || "").join("\n"));
+}
 function columnHeadingIndex(lines:Line[], legacyTitle?:string){
   const explicit=lines.findIndex(line=>line.columnHeading);
   if(explicit>=0)return explicit;
@@ -266,7 +274,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           onChange={(event)=>patch(0,{text:event.target.value})} onKeyDown={(event)=>{
             if(event.key==="Enter" && !event.nativeEvent.isComposing){
               event.preventDefault();
-              event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>("[data-journal-mood-reason],.rich-note-field")?.focus();
+              event.currentTarget.closest(".note-text-column")?.querySelector<HTMLElement>(".rich-note-field")?.focus();
             }
           }}/>;
           return titleTrailing ? <div className="notebook-title-row">{title}{titleTrailing}</div> : title;
@@ -416,7 +424,18 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       </div>}
     </div>;
   };
-  return <div className={`planner-notepad ${compact?"compact-notepad":""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void upload(Array.from(e.dataTransfer.files)); } }}>
+  return <div className={`planner-notepad ${compact?"compact-notepad":""}`} onPasteCapture={event=>{
+    if(!copiedNotebookLines || event.clipboardData.getData(notebookClipboardType)!==copiedNotebookLines.token)return;
+    const source=(event.target as Element).closest<HTMLElement>("[data-notebook-row-index]");
+    const row=source ? Number(source.dataset.notebookRowIndex) : -1;
+    const insertAt=row>=0 ? row + (lines[row]?.text || lines[row]?.picture ? 1 : 0) : lines.length;
+    const incoming=copiedNotebookLines.lines.map(line=>({...line,columnHeading:undefined,box:todoMode || line.box}));
+    const next=[...lines.slice(0,insertAt),...incoming,...lines.slice(insertAt)];
+    event.preventDefault();
+    event.stopPropagation();
+    commit(next);
+    if(serializeNoteLines(next).length<=10000)void onBlur();
+  }} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void upload(Array.from(e.dataTransfer.files)); } }}>
     <div className="notepad-content">
     <div ref={(element)=>{split.current=element;drop.setNodeRef(element);}} className={`note-checklist ${drop.isOver ? "storage-over" : ""} ${todoPanel?"note-split":""}`} aria-label={label}
       style={todoPanel?{"--note-todo-width":`${todoWidth}%`} as React.CSSProperties:undefined}>

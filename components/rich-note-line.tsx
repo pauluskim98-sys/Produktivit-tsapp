@@ -1,7 +1,7 @@
 "use client";
 import { createPortal } from "react-dom";
 import ColorSwatches from "@/components/color-swatches";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
 import { noteFonts, noteFontCss, type NoteFont, type NotePreferences } from "@/lib/note-todos";
 
 import type { NoteRun } from "@/lib/note-format";
@@ -64,24 +64,36 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   const last=useRef("");
   const [open,setOpen]=useState(false);
   const [position,setPosition]=useState({x:0,y:0,above:true});
-  useEffect(()=>{
-    const capture=()=>{
-      const current=window.getSelection();
-      if(!field.current || !current?.rangeCount || current.isCollapsed) {
-        if(document.activeElement===field.current)setOpen(false);
-        return;
-      }
-      const range=current.getRangeAt(0);
-      if(!field.current.contains(range.commonAncestorContainer))return;
-      selection.current=range.cloneRange();
-      const rect=range.getBoundingClientRect();
-      const above=rect.top>=70;
-      setPosition({x:Math.max(8,Math.min(rect.left,innerWidth-420)),y:above?rect.top-6:rect.bottom+6,above});
-      setOpen(true);
-    };
-    document.addEventListener("selectionchange",capture);
-    return ()=>document.removeEventListener("selectionchange",capture);
+  const captureSelection=useCallback(()=>{
+    const editor=field.current;
+    const current=window.getSelection();
+    const range=current?.rangeCount ? current.getRangeAt(0) : null;
+    if(menu.current?.contains(document.activeElement) ||
+      document.activeElement?.closest(".color-popup")) return false;
+    if(!editor || editor.closest(".area-selection-mode") || !range || range.collapsed ||
+       !editor.contains(range.commonAncestorContainer)) {
+      selection.current=null;
+      setOpen(false);
+      return false;
+    }
+    selection.current=range.cloneRange();
+    const rect=range.getBoundingClientRect();
+    const above=rect.top>=58;
+    const x=Math.max(8,Math.min(rect.left,window.innerWidth-(menu.current?.offsetWidth || 320)-8));
+    setPosition({x,y:above?rect.top-6:rect.bottom+6,above});
+    setOpen(true);
+    return true;
   },[]);
+  useEffect(()=>{
+    document.addEventListener("selectionchange",captureSelection);
+    return ()=>document.removeEventListener("selectionchange",captureSelection);
+  },[captureSelection]);
+  useLayoutEffect(()=>{
+    if(!open || !menu.current) return;
+    const width=menu.current.offsetWidth;
+    const left=Math.max(8,Math.min(position.x,window.innerWidth-width-8));
+    if(left!==position.x)setPosition(current=>({...current,x:left}));
+  },[open,position.x]);
   useEffect(()=>{if(autoFocus)field.current?.focus({preventScroll:true});},[autoFocus]);
   useLayoutEffect(()=>{
     const current=runs || (text?[{text}]:[]);
@@ -90,7 +102,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   },[text,runs]);
   useEffect(()=>{
     if(!open)return;
-    const outside=(event:PointerEvent)=>{if(event.target instanceof Node && !menu.current?.contains(event.target) && !(event.target instanceof Element && event.target.closest(".color-popup")))setOpen(false);};
+    const outside=(event:PointerEvent)=>{if(event.target instanceof Node && !menu.current?.contains(event.target) && !field.current?.contains(event.target) && !(event.target instanceof Element && event.target.closest(".color-popup")))setOpen(false);};
     const escape=(event:KeyboardEvent)=>{if(event.key==="Escape")setOpen(false);};
     document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",escape,true);
     return ()=>{document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",escape,true);};
@@ -124,7 +136,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   };
   function apply(command:string,value?:string,size?:number){
     const editor=field.current,range=selection.current,current=window.getSelection();
-    if(!editor || !range || !current)return;
+    if(!editor || !range || !current || !editor.contains(range.commonAncestorContainer))return;
     editor.focus();current.removeAllRanges();current.addRange(range);
     document.execCommand(command,false,value);
     if(size)editor.querySelectorAll<HTMLElement>('font[size="7"]').forEach((item)=>{item.removeAttribute("size");item.style.fontSize=`${size}px`;});
@@ -139,12 +151,11 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   return <div className="rich-note-line">
     <div ref={field} className="rich-note-field" role="textbox" aria-label={label} aria-multiline="true" contentEditable suppressContentEditableWarning
       data-placeholder={placeholder} style={{fontFamily:noteFontCss[preferences.font],fontSize:compact?Math.max(11,preferences.size-3):preferences.size}}
-      onInput={sync} onBlur={onBlur} onMouseUp={()=>onCaret?.(offsets()[0])} onKeyUp={()=>onCaret?.(offsets()[0])}
+      onInput={sync} onBlur={onBlur} onPointerUp={()=>{onCaret?.(offsets()[0]);captureSelection();}} onKeyUp={()=>{onCaret?.(offsets()[0]);captureSelection();}}
       onKeyDown={event=>onKeyDown?.(event,...offsets())}
       onContextMenu={(event)=>{
-        const current=window.getSelection();
-        if(!current || current.isCollapsed || !current.rangeCount || !field.current?.contains(current.getRangeAt(0).commonAncestorContainer))return;
-        event.preventDefault();event.stopPropagation();selection.current=current.getRangeAt(0).cloneRange();setOpen(true);
+        if(!captureSelection())return;
+        event.preventDefault();event.stopPropagation();
       }}
       onPaste={(event)=>{
         event.preventDefault();

@@ -11,7 +11,7 @@ const source = ts.transpileModule(
   ),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
-function setup(enabled, ids, board, modern=false) {
+function setup(enabled, ids, board, notebook=false) {
   const changes = [];
   const context = {
     exports: {},
@@ -24,6 +24,7 @@ function setup(enabled, ids, board, modern=false) {
           }
         : { representedTaskIds },
     document: {},
+    window: {getSelection:()=>null},
     getComputedStyle: () => ({ visibility: "visible" }),
   };
   vm.runInNewContext(source, context);
@@ -37,7 +38,8 @@ function setup(enabled, ids, board, modern=false) {
     closest(selector) {
       if (selector === "[data-task-id],[data-task-ids]")
         return task ? this : null;
-      if(legacy && (selector===(modern?"[data-notebook-todo]":".note-todo-row[data-task-id]") || selector.includes("textarea")))return this;
+      if(notebook && selector===".calendar-bottom-notes")return board;
+      if(legacy && selector.includes("textarea"))return this;
       if(board && selector.startsWith(".note-todo-column,"))return board;
       if (
         selector === ".timeline-scroll,.calendar-overview" ||
@@ -149,5 +151,24 @@ test("checklist rows in the notepad can be removed from an active selection indi
   hook.bind.onPointerDownCapture(event("a",true));
   hook.bind.onPointerUp(event("a",true));
   assert.deepEqual(changes,[["b"]]);
-  assert.deepEqual(mode,[true]);
+  assert.deepEqual(mode,[false]);
+});
+
+test("a notepad rectangle selects rows and exits selection mode", () => {
+  const row = {
+    dataset: { taskId: "note" },
+    offsetParent: {},
+    getBoundingClientRect: () => ({width:90,height:20,left:0,right:90,top:0,bottom:20}),
+  };
+  const board = {
+    querySelector: () => row,
+    querySelectorAll: () => [row],
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const {hook,event,changes,mode} = setup(true,[],board,true);
+  hook.bind.onPointerDownCapture(event());
+  hook.bind.onPointerUp({...event(),clientX:95,clientY:55});
+  assert.deepEqual(changes,[["note"]]);
+  assert.deepEqual(mode,[false]);
 });

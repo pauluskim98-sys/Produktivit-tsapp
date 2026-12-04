@@ -2,7 +2,7 @@ import { addressFromText, phonesFromText } from "./addresses.ts";
 import { addDays, dateKey, isDateKey, parseDate } from "./dates.ts";
 import { normalizeClockNotation } from "./clock-notation.ts";
 
-type AppointmentSpan = { start: number; end: number; kind: "date" | "time" | "duration" | "repeat" };
+export type AppointmentSpan = { start: number; end: number; kind: "date" | "time" | "duration" | "repeat" };
 
 const monthNames = [
   "januar|jan|jänner|jaenner",
@@ -144,7 +144,7 @@ export function parseAppointmentInput(
         match =
           Array.from(
             cleaned.matchAll(
-              /(?<![\p{L}\p{N}_])(übermorgen|morgen|heute|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Mo|Di|Mi|Do|Fr|Sa|So)\b\.?/giu,
+              /(?<![\p{L}\p{N}_])(übermorgen|morgen|heute|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Mo|Di|Mi|Do|Fr|Sa|So)(?![\p{L}\p{N}_])\.?/giu,
             ),
           ).find((candidate) => {
             if (!/^(so|do)$/.test(candidate[1])) return true;
@@ -284,7 +284,7 @@ const weekdayPattern = recurringDays
   .map((day) => `${day}s?|${day.slice(0, 2)}\\.?`)
   .join("|");
 const recurringList = new RegExp(
-  `\\b(?:immer|jede[nrms]?|wöchentlich(?:\\s+am)?)\\s+((?:${weekdayPattern})(?![\\p{L}\\p{N}])(?:\\s*(?:,|/|und|&)\\s*(?:${weekdayPattern})(?![\\p{L}\\p{N}]))*)`,
+  `\\b(?:immer|jede[nrms]?|wöchentlich(?:\\s+am)?)\\s+((?:${weekdayPattern})(?![\\p{L}\\p{N}_])(?:\\s*(?:,|/|und|&)\\s*(?:${weekdayPattern})(?![\\p{L}\\p{N}_]))*)`,
   "giu",
 );
 export function parseRecurringAppointmentInput(
@@ -301,7 +301,7 @@ export function parseRecurringAppointmentInput(
   };
   const addWeekdays = (list: string) => {
     for (const item of list.matchAll(
-      new RegExp(`\\b(${weekdayPattern})(?![\\p{L}\\p{N}])`, "giu"),
+      new RegExp(`\\b(${weekdayPattern})(?![\\p{L}\\p{N}_])`, "giu"),
     )) {
       const name = item[1].toLowerCase().replace(/\.$/, "");
       const index = recurringDays.findIndex(
@@ -366,4 +366,43 @@ export function parseRecurringAppointmentInput(
       };
   }
   return { ...parsed, repeatDays: [...days].sort(), repeatInterval };
+}
+
+/** A manually typed title can contain schedule expressions only in its suffix. */
+export function parseTypedAppointmentTitle(
+  text:string,
+  base:string,
+  relativeBase=base,
+  ignored:ReadonlySet<string>=new Set(),
+) {
+  const hasContent=/[\p{L}\p{N}]/u;
+  const empty={
+    title:text.trim(),description:"",plannedDate:undefined,time:undefined,duration:undefined,location:undefined,
+    repeatDays:[] as number[],repeatInterval:1,spans:[] as AppointmentSpan[],
+  };
+  if(!parseRecurringAppointmentInput(text,base,relativeBase).spans.length)return empty;
+  for(const boundary of text.matchAll(/(?<=\S)\s+(?=\S)/g)){
+    const start=boundary.index+boundary[0].length;
+    const name=text.slice(0,boundary.index);
+    if(!hasContent.test(name))continue;
+    const suffix=text.slice(start);
+    const parsed=parseRecurringAppointmentInput(suffix,base,relativeBase);
+    if(!parsed.spans.length)continue;
+    const mask=(spans:AppointmentSpan[])=>spans.reduceRight((value,span)=>
+      value.slice(0,span.start)+omit(value.slice(span.start,span.end))+value.slice(span.end),suffix);
+    if(hasContent.test(mask(parsed.spans)))continue;
+
+    const active=parsed.spans.filter(span=>!ignored.has(appointmentSpanKey(suffix,span)));
+    if(!active.length)return empty;
+    const disabled=parsed.spans.filter(span=>!active.includes(span));
+    const schedule=disabled.length ? parseRecurringAppointmentInput(mask(disabled),base,relativeBase) : parsed;
+    const leftover=disabled.length ? mask(active).trim().replace(/[ \t]{2,}/g," ") : "";
+    return {...schedule,title:[name.trimEnd(),leftover].filter(Boolean).join(" "),
+      spans:active.map(span=>({...span,start:span.start+start,end:span.end+start}))};
+  }
+  return empty;
+}
+
+export function appointmentSpanKey(text:string,span:AppointmentSpan) {
+  return span.kind+":"+text.slice(span.start,span.end).toLocaleLowerCase("de");
 }

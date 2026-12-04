@@ -107,22 +107,39 @@ export function journalFutureFieldsFor(notes: Record<string, string>, date: stri
   return [];
 }
 
-export function readJournalMoodEntry(date: string, value: string): NotebookMood | {date:string;score:null;reason:string} | undefined {
+export type JournalMoodPoints = {pro:string[];contra:string[]};
+type JournalMoodEntry = (NotebookMood | {date:string;score:null;reason:string}) & {points?:JournalMoodPoints};
+
+export function describeJournalMood(entry:JournalMoodEntry) {
+  return [
+    entry.reason,
+    ...(entry.points?.pro.filter(Boolean).map(text=>"+ "+text) ?? []),
+    ...(entry.points?.contra.filter(Boolean).map(text=>"− "+text) ?? []),
+  ].filter(Boolean).join("\n");
+}
+export function readJournalMoodEntry(date: string, value: string): JournalMoodEntry | undefined {
   try {
     const mood = JSON.parse(value);
     if (mood?.date !== date) return;
-    if (mood.score === null && typeof mood.reason === "string") return {date,score:null,reason:mood.reason};
-    return normalizeMood(mood);
+    const entry = mood.score === null && typeof mood.reason === "string"
+      ? {date,score:null,reason:mood.reason}
+      : normalizeMood(mood);
+    if(!entry) return;
+    if(mood.points === undefined) return entry;
+    const {pro,contra}=mood.points ?? {};
+    if(![pro,contra].every(rows=>Array.isArray(rows) && rows.length<=100 && rows.every(item=>typeof item==="string")))return;
+    return {...entry,points:{pro,contra}};
   } catch {}
 }
 
 export function readJournalMood(date: string, value: string): NotebookMood | undefined {
   const mood=readJournalMoodEntry(date,value);
-  return mood?.score===null?undefined:mood;
+  return mood && mood.score!==null ? {...mood,reason:describeJournalMood(mood)} : undefined;
 }
-export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string}) {
+export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string;points?:JournalMoodPoints}) {
   const current=readJournalMoodEntry(date,value);
   const score=patch.score===undefined?current?.score ?? null:patch.score;
   const reason=patch.reason ?? current?.reason ?? "";
-  return JSON.stringify(score===null && !reason?null:{date,score,reason,scale:10});
+  const points=patch.points ?? current?.points;
+  return JSON.stringify(score===null && !reason && !points?null:{date,score,reason,scale:10,points});
 }

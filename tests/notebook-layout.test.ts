@@ -217,3 +217,14 @@ test("the diary reserves two ending sections and shows other sections only when 
   assert.deepEqual(journalPageSections(notes,start,catalog).map(item=>item.id),[custom.id,optional.id,learningsSticker.id,decisionSticker.id]);
   assert.deepEqual(journalPageSections(notes,next,catalog).map(item=>item.id),[custom.id,learningsSticker.id,decisionSticker.id]);
 });
+
+test("journal mood points retain both lists, the rating and an older explanation", async () => {
+  const { readJournalMood, readJournalMoodEntry, updateJournalMood } = await import("../lib/journal-layout.ts");
+  const date="2026-12-04";
+  let saved=updateJournalMood(date,"",{score:8,reason:"Bisheriger Text"});
+  saved=updateJournalMood(date,saved,{points:{pro:["Zeit im Freien",""],contra:["Wenig Schlaf"]}});
+  assert.equal(readJournalMood(date,saved)?.reason,"Bisheriger Text\n+ Zeit im Freien\n− Wenig Schlaf");
+  saved=updateJournalMood(date,saved,{score:null});
+  assert.equal(readJournalMood(date,saved),undefined);
+  assert.deepEqual(readJournalMoodEntry(date,saved)?.points,{pro:["Zeit im Freien",""],contra:["Wenig Schlaf"]});
+});

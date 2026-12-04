@@ -1,5 +1,6 @@
 "use client";
 import ColorSwatches from "@/components/color-swatches";
+import { boardPreferenceKey as preferenceKey, boardTabOptionsKey, defaultBoardAccent } from "@/lib/sketchboard";
 import { createPortal } from "react-dom";
 import {
   createContext,
@@ -142,7 +143,6 @@ const initialPoints: [number, number][] = [
   [94, 85],
   [10, 90],
 ];
-const preferenceKey = "lifemap-board-tools";
 function LineSample({ value }: { value: string }) {
   return (
     <svg
@@ -495,7 +495,7 @@ const defaults = {
     dash: "",
     arrows: "none",
   },
-  accent: "#426a51",
+  accent: defaultBoardAccent,
   paletteStyle: "pastel",
   connectionVersion: 1,
   order: [] as string[],
@@ -2154,7 +2154,7 @@ function BoardEditor() {
     Record<string, Partial<typeof defaults>>
   >(() => {
     try {
-      return JSON.parse(localStorage.getItem("lifemap-tab-options") || "{}");
+      return JSON.parse(localStorage.getItem(boardTabOptionsKey) || "{}");
     } catch {
       return {};
     }
@@ -2174,7 +2174,7 @@ function BoardEditor() {
     checkpoint();
     const next = { ...tabOverrides, [id]: { ...tabOverrides[id], ...changes } };
     setTabOverrides(next);
-    localStorage.setItem("lifemap-tab-options", JSON.stringify(next));
+    localStorage.setItem(boardTabOptionsKey, JSON.stringify(next));
   };
   const updatePreferences = (changes: Partial<typeof defaults>) => {
     if (!("recent" in changes)) checkpoint();
@@ -3270,7 +3270,7 @@ function BoardEditor() {
     setPenOverride(previous.penOverride);
     setConnectionOverride(previous.connectionOverride);
     localStorage.setItem(preferenceKey, JSON.stringify(previous.preferences));
-    localStorage.setItem("lifemap-tab-options", JSON.stringify(previous.tabs));
+    localStorage.setItem(boardTabOptionsKey, JSON.stringify(previous.tabs));
     localStorage.setItem(
       "lifemap-pinned-symbols",
       JSON.stringify(previous.symbols),
@@ -4679,6 +4679,7 @@ function BoardEditor() {
         if (!hit.closest(".lm-teleport-format")) setTeleportFormat(null);
         if (hit.matches(".lm-app,.lm-canvas,.lm-header")) clearCanvasPopups();
       }}
+      data-selection-mode={tool === "select" || undefined}
       className={`lm-app${dark ? " lm-dark" : ""}${embedded ? " lm-embedded" : ""}${draggingObject ? " lm-dragging-object" : ""}`}
       style={
         {
@@ -4813,7 +4814,7 @@ function BoardEditor() {
                 onDragStart={(e) => {
                   e.dataTransfer.setData(
                     "application/x-lifemap-tab",
-                    JSON.stringify({ id, title, color: preferences.accent }),
+                    JSON.stringify({ id, title, color: tabOverrides[id]?.accent ?? generalPreferences.accent }),
                   );
                 }}
                 onDragOver={(e) => {
@@ -5154,7 +5155,7 @@ function BoardEditor() {
                 checkpoint();
                 setTabOverrides(next);
                 localStorage.setItem(
-                  "lifemap-tab-options",
+                  boardTabOptionsKey,
                   JSON.stringify(next),
                 );
               }}

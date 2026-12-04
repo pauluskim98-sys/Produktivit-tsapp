@@ -1,14 +1,17 @@
 "use client";
 
-import { Annoyed, Frown, Laugh, Smile, X } from "lucide-react";
+import { Annoyed, Frown, Laugh, Smile } from "lucide-react";
 import { moodBand, moodBands, type NotebookMood } from "@/lib/notebook-layout";
 
 const moodFaces = [Frown, Annoyed, Smile, Laugh];
 const scores = Array.from({length:10},(_,i)=>i+1);
+export function journalMoodFace(score?: number) {
+  return score === undefined ? Smile : moodFaces[moodBand(score)] ?? Smile;
+}
 
 export default function NotebookMoodPicker({ value, onScore }: {
   value?: NotebookMood;
-  onScore: (score: number | null) => void;
+  onScore: (score: number) => void;
 }) {
   return <div className="journal-mood-picker" role="group" aria-label="Stimmung">
     <div className="journal-mood-scale">
@@ -24,8 +27,6 @@ export default function NotebookMoodPicker({ value, onScore }: {
           </div>
         </div>;
       })}
-      {value && <button className="journal-mood-remove" type="button" aria-label="Stimmung entfernen"
-        title="Stimmung entfernen" onClick={()=>onScore(null)}><X size={13} aria-hidden="true"/></button>}
     </div>
   </div>;
 }

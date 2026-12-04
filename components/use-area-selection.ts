@@ -17,6 +17,7 @@ export function useAreaSelection(
     y: number;
     pointer: number;
     scope: HTMLElement;
+    oneShot: boolean;
     taskIds: string[];
   } | null>(null);
   const [rect, setRect] = useState<{
@@ -67,24 +68,16 @@ export function useAreaSelection(
       onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
         suppressClick.current=false;
         const target = e.target as HTMLElement;
-        if(target.closest(".calendar-quick-filters,.notepad-size-grip,.selection-toolbar,[role=menu]"))return;
         const task=target.closest<HTMLElement>(selectable);
         const journal=target.closest<HTMLElement>(".notebook-journal");
         const notePanel=target.closest<HTMLElement>(".calendar-bottom-notes");
-        if (!enabled && notePanel?.classList.contains("notes-below") && !task &&
-            !target.closest("input,textarea,select,[contenteditable],button,a")) return;
-        if (
-          enabled &&
-          !task &&
-          (target.closest(
-            "input,textarea,select,[contenteditable],.life-tabs",
-          ) ||
-            (target.closest(".planner-toolbar") &&
-              !target.closest(".header-date-preview,.calendar-category-bar")))
-        ) {
-          onSelection([],true);
+        const controls=target.closest(".calendar-quick-filters,.notepad-size-grip,.note-splitter,.selection-toolbar,[role=menu]");
+        if (controls) {
+          if (enabled && e.button === 0) onSelection(ids, false);
           return;
         }
+        if (!enabled && notePanel?.classList.contains("notes-below") && !task &&
+            !target.closest("input,textarea,select,[contenteditable],button,a")) return;
         if (!enabled && ids.length) {
           if (task) return;
           onSelection([]);
@@ -95,31 +88,25 @@ export function useAreaSelection(
           }
           return;
         }
-        if (
-          !enabled ||
-          e.button !== 0 ||
-          (!task && target.closest(".planner-toolbar") &&
-            !target.closest(".header-date-preview,.calendar-category-bar")) ||
-          (!task && target.closest(
-            "input,textarea,select,[contenteditable],.selection-toolbar,.life-tabs",
-          ))
-        )
-          return;
+        if (!enabled || e.button !== 0) return;
         const scope = journal || notePanel || target.closest<HTMLElement>(
             '.note-todo-column,.notebook-column-scroll,.timeline-scroll,[role="dialog"],.sidebar,.period-overview,.calendar-overview,.calendar-category-bar',
           ) || e.currentTarget;
         if(!scope.querySelector(selectable)){
-          onSelection([],true);
+          onSelection([], false);
           return;
         }
         e.preventDefault();
         e.stopPropagation();
+        e.currentTarget.focus?.({preventScroll:true});
+        window.getSelection()?.removeAllRanges();
         suppressClick.current = true;
         start.current = {
           x: e.clientX,
           y: e.clientY,
           pointer: e.pointerId,
           scope,
+          oneShot: Boolean(notePanel || journal),
           taskIds: task ? representedTaskIds(task.dataset.taskId,task.dataset.taskIds) : [],
         };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -154,11 +141,12 @@ export function useAreaSelection(
           .flatMap((el) =>
             representedTaskIds(el.dataset.taskId, el.dataset.taskIds),
           );
-        const clickedIds=start.current.taskIds;
+        const {taskIds:clickedIds,oneShot}=start.current;
+        const singleClick=r.width < 4 && r.height < 4;
         start.current = null;
         setRect(null);
         e.currentTarget.releasePointerCapture(e.pointerId);
-        onSelection(r.width < 4 && r.height < 4 ? toggleSelection(ids,clickedIds) : [...new Set(selected)], true);
+        onSelection(singleClick ? toggleSelection(ids,clickedIds) : [...new Set(selected)], !oneShot && (!singleClick || clickedIds.length > 0));
       },
       onClickCapture: (e: React.MouseEvent) => {
         const task=(e.target as Element).closest<HTMLElement>(selectable);
@@ -180,6 +168,7 @@ export function useAreaSelection(
         }
       },
       onPointerCancel: () => {
+        if(start.current?.oneShot) onSelection(ids, false);
         start.current = null;
         setRect(null);
       },

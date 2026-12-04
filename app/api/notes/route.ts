@@ -1,6 +1,6 @@
 import { accountRoute } from "@/lib/account-route";
 import { db, USER } from "@/lib/db";
-import { isJournalKey, journalMoodReasonLimit, readJournalMoodEntry } from "@/lib/journal-layout";
+import { describeJournalMood, isJournalKey, journalMoodReasonLimit, readJournalMoodEntry } from "@/lib/journal-layout";
 import { isDateKey } from "@/lib/dates";
 import { periodRange } from "@/lib/calendar-interactions";
 import { sameOrigin, errorResponse } from "@/lib/validation";
@@ -12,8 +12,9 @@ async function handlePOST(request: Request) {
     const parent = typeof date === "string" ? notebookColumnParent(date) : undefined;
     const headerDate = typeof date === "string" && date.startsWith(dayHeaderNoteKey("")) ? date.slice(dayHeaderNoteKey("").length) : null;
     const moodDate=typeof date==="string" && date.startsWith("journal-mood:")?date.slice("journal-mood:".length):null;
+    const moodEntry=moodDate && typeof content==="string"?readJournalMoodEntry(moodDate,content):undefined;
     const longMoodEntry=isDateKey(moodDate) && typeof content==="string" && content.length>10000 &&
-      content.length<=journalMoodReasonLimit*6+256 && (readJournalMoodEntry(moodDate,content)?.reason.length ?? Infinity)<=journalMoodReasonLimit;
+      content.length<=journalMoodReasonLimit*6+1100 && !!moodEntry && describeJournalMood(moodEntry).length<=journalMoodReasonLimit;
     if (
       (typeof date !== "string" || (date !== "inbox" && date !== "storage" && !isJournalKey(date) && !isDateKey(headerDate) && !periodRange(date) && !notebookFolder(date) && !isNotebookFolder(date) && !(parent && (periodRange(parent) || notebookFolder(parent))))) ||
       typeof content !== "string" ||
