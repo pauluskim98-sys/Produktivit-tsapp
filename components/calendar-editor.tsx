@@ -56,7 +56,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const [choiceAnchor,setChoiceAnchor]=useState(()=>deleteOnly || pendingSchedule ? getAnchor?.() : null);
   const panel=useAnchoredCalendarPanel(confirming || deleting ? choiceAnchor : null);
   const relatedScope=event.seriesId?"series":matchesWeekday?"weekday":null;
-  const relatedLabel=relatedScope==="series"?"Alle Termine dieser Serie":"Gleichnamige Termine am selben Wochentag";
+  const relatedLabel=relatedScope==="series"?"Alle Termine dieser Serie":"Gleichnamige Termine am selben Wochentag zur selben Uhrzeit";
   const dateTime=(stamp:string)=>{
     const date=new Date(stamp);
     return `${dateKey(date)}T${String(date.getHours()).padStart(2,"0")}:${String(date.getMinutes()).padStart(2,"0")}`;
@@ -126,7 +126,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
           <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
         </label>)}
       </fieldset>
-      {relatedScope==="weekday" && <p>LifeMap vergleicht den ursprünglichen Titel und Wochentag in diesem Kalender.</p>}
+      {relatedScope==="weekday" && <p>LifeMap vergleicht den ursprünglichen Titel, Wochentag und die Startzeit in diesem Kalender.</p>}
       <button type="submit" disabled={busy}>Speichern</button>
       <button type="button" disabled={busy} onClick={()=>setConfirming(false)}>Zurück</button>
     </form>}

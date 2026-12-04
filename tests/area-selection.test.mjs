@@ -11,7 +11,7 @@ const source = ts.transpileModule(
   ),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
-function setup(enabled, ids, board, notebook=false) {
+function setup(enabled, ids, board, notebook=false, options={}) {
   const changes = [];
   const context = {
     exports: {},
@@ -23,9 +23,9 @@ function setup(enabled, ids, board, notebook=false) {
             useEffect: () => {},
           }
         : { representedTaskIds },
-    document: {},
+    document: { elementFromPoint: () => options.endRow },
     window: {getSelection:()=>null},
-    getComputedStyle: () => ({ visibility: "visible" }),
+    getComputedStyle: el => ({ visibility: "visible", ...el.style }),
   };
   vm.runInNewContext(source, context);
   const mode = [];
@@ -38,7 +38,8 @@ function setup(enabled, ids, board, notebook=false) {
     closest(selector) {
       if (selector === "[data-task-id],[data-task-ids]")
         return task ? this : null;
-      if(notebook && selector===".calendar-bottom-notes")return board;
+      if(notebook && selector===".calendar-bottom-notes")return options.notePanel || board;
+      if(options.textScope && selector.includes(".journal-mood-points"))return options.textScope;
       if(legacy && selector.includes("textarea"))return this;
       if(board && selector.startsWith(".note-todo-column,"))return board;
       if (
@@ -121,6 +122,7 @@ test("clicking a to-do inside an active board selection removes just that to-do"
 test("a rectangle starting over a legacy to-do text field includes older and new rows", () => {
   const rows = ["older", "newer"].map((taskId,index)=>({
     dataset:{taskId},
+    closest:()=>null,
     offsetParent:{},
     getBoundingClientRect:()=>({width:90,height:20,left:0,right:90,top:index*25,bottom:index*25+20}),
   }));
@@ -157,6 +159,7 @@ test("checklist rows in the notepad can be removed from an active selection indi
 test("a notepad rectangle selects rows and exits selection mode", () => {
   const row = {
     dataset: { taskId: "note" },
+    closest:()=>null,
     offsetParent: {},
     getBoundingClientRect: () => ({width:90,height:20,left:0,right:90,top:0,bottom:20}),
   };
@@ -170,5 +173,26 @@ test("a notepad rectangle selects rows and exits selection mode", () => {
   hook.bind.onPointerDownCapture(event());
   hook.bind.onPointerUp({...event(),clientX:95,clientY:55});
   assert.deepEqual(changes,[["note"]]);
+  assert.deepEqual(mode,[false]);
+});
+
+test("a lasso started in a notebook can select text and tasks in other visible surfaces", () => {
+  const clipped = {
+    style:{overflowY:"auto"}, clientWidth:90,clientHeight:45,clientLeft:0,clientTop:0,
+    getBoundingClientRect:()=>({left:0,top:0}),
+  };
+  const makeRow=(taskId,top,parentElement)=>({
+    dataset:{taskId}, parentElement, closest:()=>null,
+    getBoundingClientRect:()=>({width:90,height:15,left:0,right:90,top,bottom:top+15}),
+  });
+  const note=makeRow("notebook text",0,clipped), todo=makeRow("other to-do",25), hidden=makeRow("offscreen",60,clipped);
+  const scope={
+    querySelector:()=>note,querySelectorAll:()=>[note,todo,hidden],
+    setPointerCapture(){},releasePointerCapture(){},
+  };
+  const {hook,event,changes,mode}=setup(true,[],scope,true,{notePanel:{querySelectorAll:()=>[note]}});
+  hook.bind.onPointerDownCapture(event());
+  hook.bind.onPointerUp({...event(),clientX:85,clientY:75});
+  assert.deepEqual(changes,[["notebook text","other to-do"]]);
   assert.deepEqual(mode,[false]);
 });

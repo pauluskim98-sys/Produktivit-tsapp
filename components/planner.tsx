@@ -30,7 +30,7 @@ import { goalRange } from "@/lib/goals";
 import ResourceDrawer from "./resource-drawer";
 import InboxNotes from "./inbox-notes";
 import NotebookColumns from "./notebook-columns";
-import { readJournalMood } from "@/lib/journal-layout";
+import { readJournalMood, readJournalMoodEntry } from "@/lib/journal-layout";
 import NotebookJournal from "./notebook-journal";
 import CalendarSearch, { type CalendarSearchResult } from "./calendar-search";
 import CalendarSubscriptionSettings from "./calendar-subscription-settings";
@@ -40,7 +40,7 @@ import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initi
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { copyNotebookLines, legacyNoteTodoId, notebookColumnHeading, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
+import PlannerNotepad, { copyNotebookLines, legacyNoteTodoId, notebookColumnHeading, notebookHeadingSelectionId, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { CalendarEventEditor, CalendarOptions } from "./calendar-editor";
 import { useAutosaveText } from "./use-autosave-text";
 import TaskImportanceButtons from "./task-importance-buttons";
@@ -1280,8 +1280,16 @@ export default function Planner() {
         if(!match)return [];
         const [,key,index]=match;
         const draft=localStorage.getItem("lifemap-notebook-draft:"+key);
+        if(key.startsWith("journal-mood:")){
+          const entry=readJournalMoodEntry(key.slice("journal-mood:".length),
+            localStorage.getItem("lifemap-journal-mood-draft:"+key.slice("journal-mood:".length)) ?? state.dayNotes[key] ?? "");
+          const i=Number(index);
+          const text=i===200?entry?.reason:i<100?entry?.points?.pro[i]:entry?.points?.contra[i-100];
+          return text ? [{text,box:false}] : [];
+        }
         const line=readNoteLines(draft ?? state.dayNotes[key] ?? "")[Number(index)];
-        return line && !line.taskId && (line.text || line.picture || line.heading) ? [line] : [];
+        return line && !line.taskId && (line.text || line.picture || line.heading || line.lesson?.text)
+          ? [line.lesson ? {text:line.lesson.text,box:false} : line] : [];
       });
       if(noteLines.length === selectedIds.length && noteLines.length) {
         e.preventDefault();
@@ -2405,6 +2413,8 @@ export default function Planner() {
         }
       }}
       onClickCapture={(event) => {
+        areaSelection.bind.onClickCapture(event);
+        if (event.isPropagationStopped()) return;
         const target=event.target as Element;
         if(journalDate && target.closest(".calendar-workspace") &&
           (target.closest(".time-slot") || !target.closest("button,a,input,textarea,select,label,summary,[contenteditable],[role=separator],[data-task-id],[data-calendar-event],.zone-block,.calendar-bottom-notes")))setJournalDate(null);
@@ -2417,8 +2427,6 @@ export default function Planner() {
           toggleNotes();
           return;
         }
-        areaSelection.bind.onClickCapture(event);
-        if (event.isPropagationStopped()) return;
         if (blankNoteArea || target.matches(".main-content,.planner-toolbar,.calendar-toolbar-leading,.calendar-category-bar,.calendar-category-zone,.timeline-scroll,.timeline-head,.timeline-body,.timeline-gutter-head,.time-axis,.time-axis span,.calendar-overview-large")) {
           if(!calendarCreation)notesBeforeCreation.current=false;
           setNotesPosition((position)=>position==="open"?"closing":position);
@@ -2955,6 +2963,10 @@ export default function Planner() {
                 </div> : <NotebookColumns key={plannerNoteKey} layout={currentNotebookLayout}
                 onChange={next=>changeNotebookLayout(plannerNoteKey,next)}
                 onSettings={setColumnSettings}
+                headingSelection={column=>{
+                  const key=notebookColumnKey(plannerNoteKey,column.id);
+                  return notebookHeadingSelectionId(key,state.dayNotes[key] || "",column.title);
+                }}
                 heading={column=>notebookColumnHeading(state.dayNotes[notebookColumnKey(plannerNoteKey,column.id)] || "",column.title)}
                 onHeading={(column,title)=>emitNotebookChange([notebookColumnKey(plannerNoteKey,column.id)],"heading",title)}
                 onAddRow={column=>setNotebookRowColumn(column.id)}
@@ -2963,8 +2975,10 @@ export default function Planner() {
                   if(!notebookFeatures(currentNotebookLayout,column).lessons)return null;
                   const day=notebookWeekDay(index);
                   const key=notebookColumnKey(plannerNoteKey,column.id);
-                  const lesson=readNoteLines(state.dayNotes[key] || "").find(line=>line.lesson?.date===day)?.lesson?.text || "";
-                  return <textarea className="notebook-lesson-input" rows={2} key={lesson} placeholder="Lektion …" aria-label="Lektion"
+                  const lines=readNoteLines(state.dayNotes[key] || "");
+                  const indexOfLesson=lines.findIndex(line=>line.lesson?.date===day);
+                  const lesson=lines[indexOfLesson]?.lesson?.text || "";
+                  return <textarea data-task-id={lesson ? legacyNoteTodoId(key,indexOfLesson):undefined} className="notebook-lesson-input" rows={2} key={lesson} placeholder="Lektion …" aria-label="Lektion"
                     defaultValue={lesson} maxLength={600} onBlur={event=>{
                       const text=event.target.value.trim();if(text!==lesson)emitNotebookChange([key],"lesson",{date:day,text});
                     }}/>;

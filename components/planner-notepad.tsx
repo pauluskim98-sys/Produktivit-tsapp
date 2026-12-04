@@ -28,7 +28,9 @@ export type RegisterNotebookSelection=(key:string,remove:((ids:string[])=>Promis
 export function withoutNotebookLines(value:string,noteDate:string,ids:string[]){
   const remaining=readNoteLines(value).flatMap((line,index)=>{
     if(line.taskId || !ids.includes(legacyNoteTodoId(noteDate,index)))return [line];
-    return line.heading || line.resizable || line.height ? [{...blank(),heading:line.heading,resizable:line.resizable,height:line.height}] : [];
+    return line.heading || line.resizable || line.height || line.columnHeading
+      ? [{...blank(),resizable:line.resizable,height:line.height,columnHeading:line.columnHeading}]
+      : [];
   });
   return prefix+JSON.stringify(remaining.length?remaining:[blank()]);
 }
@@ -67,6 +69,12 @@ function columnHeadingIndex(lines:Line[], legacyTitle?:string){
 export function notebookColumnHeading(value:string,legacyTitle?:string){
   const lines=readNoteLines(value);
   return lines[columnHeadingIndex(lines,legacyTitle)]?.text ?? legacyTitle ?? "";
+}
+export function notebookHeadingSelectionId(key:string,value:string,legacyTitle?:string){
+  const lines=readNoteLines(value);
+  const index=columnHeadingIndex(lines,legacyTitle);
+  const text=lines[index]?.text;
+  return text?.trim() ? legacyNoteTodoId(key,index) : undefined;
 }
 export function withNotebookHeading(value:string,title:string,legacyTitle?:string){
   const lines=readNoteLines(value);

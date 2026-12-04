@@ -8305,8 +8305,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   z-index:12;
 }
 .lifemap-notes-frame .calendar-bottom-notes.notes-below {position:fixed; bottom:0;}
-.notebook-tab[data-kind="journal"] {border-color:#aa7549; color:color-mix(in srgb,#aa7549 75%,var(--ink));}
-.notebook-tab[data-kind="journal"][data-active] {background:color-mix(in srgb,#aa7549 15%,var(--surface));}
 .creation-preview[data-pending="true"] {border-style:solid;}
 .journal-writing {
   --journal-rule-step:28px;
@@ -8415,7 +8413,8 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   min-height:1.24em; line-height:1.24; padding:0 3px; border-radius:4px;
 }
 .notebook-text-row[data-notebook-todo] > .note-line > input[type=checkbox] { margin:2px 0 0; }
-.notebook-text-row.group-selected,.journal-section-line.group-selected {
+.notebook-text-row.group-selected,.journal-section-line.group-selected,
+.journal-mood-point.group-selected,.notebook-column-title.group-selected,.notebook-lesson-input.group-selected {
   background:var(--green-soft);outline-offset:-2px;
 }
 .notebook-text-row[data-added-row] { padding-top:3px; border-top:1px solid var(--line); }
@@ -8676,57 +8675,72 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .mood-main-calendar-toggle {margin:3px 6px;}
 .mood-main-calendar-toggle[aria-pressed="true"] {border-color:var(--green);background:var(--green-soft);}
 .calendar-bottom-notes .notebook-tabs {
-  gap:4px;
-  padding:4px 5px;
+  gap:2px;
+  min-height:36px;
+  padding:0 6px;
+  align-items:stretch;
+  border-bottom:1px solid var(--panel-edge);
   scrollbar-width:none;
 }
 .calendar-bottom-notes .notebook-tab {
   --tab-tone:var(--green);
   position:relative;
+  max-width:208px;
   align-items:center;
   gap:1px;
-  max-width:208px;
-  min-height:28px;
   padding:0 3px 0 2px;
   border:0;
-  border-radius:7px;
+  border-radius:0;
   color:var(--muted);
   background:transparent;
 }
-.calendar-bottom-notes .notebook-tab[data-kind="journal"] { --tab-tone:#a26e49; }
-.calendar-bottom-notes .notebook-map-tab { --tab-tone:var(--map-accent); }
-.calendar-bottom-notes .notebook-tab:is([data-kind="journal"],.notebook-map-tab) {
-  color:color-mix(in srgb,var(--tab-tone) 68%,var(--ink));
+.calendar-bottom-notes .notebook-tab[data-kind="journal"] {
+  --tab-tone:#a46b43;
+  color:color-mix(in srgb,var(--tab-tone) 56%,var(--ink));
 }
+.calendar-bottom-notes .notebook-map-tab {--tab-tone:var(--map-accent);}
 .calendar-bottom-notes .notebook-tab :is(button,input):first-child {
-  min-height:28px;
-  padding:3px 8px;
+  min-height:30px;
+  min-width:0;
   font-size:12px;
+  padding:4px 7px;
+}
+.calendar-bottom-notes .notebook-tab button:first-child {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.calendar-bottom-notes .notebook-tab button:first-child span {
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.calendar-bottom-notes .notebook-tab button:first-child svg {
+  flex:none;
+  color:color-mix(in srgb,var(--tab-tone) 73%,var(--muted));
 }
 .calendar-bottom-notes .notebook-tab button:hover {background:transparent;}
 .calendar-bottom-notes .notebook-tab:hover {
-  background:color-mix(in srgb,var(--tab-tone) 8%,transparent);
+  background:color-mix(in srgb,var(--tab-tone) 6%,transparent);
   color:var(--ink);
 }
 .calendar-bottom-notes .notebook-tab[data-active] {
-  background:color-mix(in srgb,var(--tab-tone) 14%,var(--surface));
-  color:color-mix(in srgb,var(--tab-tone) 78%,var(--ink));
+  background:linear-gradient(to top,color-mix(in srgb,var(--tab-tone) 12%,transparent),transparent);
+  color:var(--ink);
 }
 .calendar-bottom-notes .notebook-tab[data-active]::after {
   content:"";
   position:absolute;
   bottom:0;
-  left:9px;
-  right:9px;
+  left:6px;
+  right:6px;
   height:2px;
-  border-radius:2px;
+  border-radius:2px 2px 0 0;
   background:var(--tab-tone);
   pointer-events:none;
 }
 .calendar-bottom-notes .notebook-tab[data-active] button:first-child {font-weight:650;}
 .calendar-bottom-notes .notebook-tab button[aria-label]:last-child {opacity:0;}
 .calendar-bottom-notes .notebook-tab:is(:hover,:focus-within) button[aria-label]:last-child {opacity:1;}
-.calendar-bottom-notes .notebook-new-tab {min-width:28px; min-height:28px; justify-content:center;}
+.calendar-bottom-notes .notebook-new-tab {min-width:30px;justify-content:center;align-self:center;}
 .calendar-bottom-notes .notebook-column-head {
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px;min-height:30px;padding:3px 6px;
   background:var(--surface);

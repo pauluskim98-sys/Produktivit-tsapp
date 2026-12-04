@@ -69,8 +69,8 @@ function JournalEditor({value,date,preferences,save,dateControls,mood,sections,s
   </div>;
 }
 
-function JournalMoodRow({date,value,stored,save}:{
-  date:string;value?:NotebookMood;stored?:string;save:(text:string)=>Promise<void>;
+function JournalMoodRow({date,value,stored,save,registerSelection}:{
+  date:string;value?:NotebookMood;stored?:string;save:(text:string)=>Promise<void>;registerSelection?:RegisterNotebookSelection;
 }) {
   const {text,setText,flush,error}=useAutosaveText(stored ?? JSON.stringify(value ?? null),save,`lifemap-journal-mood-draft:${date}`);
   const current=readJournalMoodEntry(date,text);
@@ -89,7 +89,24 @@ function JournalMoodRow({date,value,stored,save}:{
     closeTimer.current=window.setTimeout(()=>setPickerOpen(false),300);
   };
   useEffect(()=>()=>window.clearTimeout(closeTimer.current),[]);
+  const selectionKey=journalMoodKey(date);
+  const pointId=(side:keyof JournalMoodPoints,index:number)=>legacyNoteTodoId(selectionKey,side==="pro"?index:index+100);
   const points=current?.points ?? {pro:[],contra:[]};
+  useEffect(()=>{
+    registerSelection?.(selectionKey,async ids=>{
+      const after=updateJournalMood(date,text,{
+        reason:ids.includes(legacyNoteTodoId(selectionKey,200)) ? "" : current?.reason,
+        points:{
+          pro:points.pro.filter((_,index)=>!ids.includes(pointId("pro",index))),
+          contra:points.contra.filter((_,index)=>!ids.includes(pointId("contra",index))),
+        },
+      });
+      setText(after);
+      if(!await flush()){setText(text);throw new Error("Die Stimmungspunkte konnten nicht gelöscht werden.");}
+      return {before:text,after};
+    });
+    return ()=>registerSelection?.(selectionKey,null);
+  });
   const focusPoint=(side:keyof JournalMoodPoints,index:number)=>{
     requestAnimationFrame(()=>block.current?.querySelector<HTMLTextAreaElement>(`[data-mood-point="${side}:${index}"]`)?.focus({preventScroll:true}));
   };
@@ -143,7 +160,7 @@ function JournalMoodRow({date,value,stored,save}:{
       </button>
       <NotebookMoodPicker value={mood} onScore={saveScore}/>
     </div>
-    {current?.reason && <textarea className="journal-mood-legacy" rows={1} aria-label="Bisherige Stimmungsnotiz"
+    {current?.reason && <textarea data-task-id={legacyNoteTodoId(selectionKey,200)} className="journal-mood-legacy" rows={1} aria-label="Bisherige Stimmungsnotiz"
       value={current.reason} onChange={event=>{
         const updated=updateJournalMood(date,text,{reason:event.target.value});
         const entry=readJournalMoodEntry(date,updated);
@@ -164,7 +181,8 @@ function JournalMoodRow({date,value,stored,save}:{
               aria-label={`${label} hinzufügen`} onClick={()=>editPoint(0)}>
               <span className="journal-mood-dot" aria-hidden="true"/>
             </button>}
-          {editing ? rows.map((item,index)=><label className="journal-mood-point" key={index}>
+          {editing ? rows.map((item,index)=><label className="journal-mood-point" key={index}
+            data-task-id={item.trim()?pointId(side,index):undefined}>
             <span className="journal-mood-dot" aria-hidden="true"/>
             <textarea rows={1} aria-label={`${label} ${index+1}`} data-mood-point={`${side}:${index}`} value={item}
               onChange={event=>{
@@ -189,7 +207,7 @@ function JournalMoodRow({date,value,stored,save}:{
                 }
               }} onBlur={()=>void flush()}/>
           </label>) : rows.map((item,index)=>item.trim() && <button type="button"
-            className="journal-mood-point journal-mood-point-read" key={index} onClick={()=>editPoint(index)}>
+            className="journal-mood-point journal-mood-point-read" key={index} data-task-id={pointId(side,index)} onClick={()=>editPoint(index)}>
             <span className="journal-mood-dot" aria-hidden="true"/><span className="journal-mood-point-text">{item}</span>
           </button>)}
         </div>;
@@ -744,7 +762,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
                   onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
                 {dateControls}
               </>}
-              mood={<JournalMoodRow date={date} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
+              mood={<JournalMoodRow date={date} registerSelection={registerSelection} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
               sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave} registerSelection={registerSelection}
                 onRemove={()=>void hideSection(field.id)}
                 lessons={field.id===learningsSticker.id ? lessons.filter(lesson=>lesson.date===date).map(lesson=>lesson.text) : []}/>)}

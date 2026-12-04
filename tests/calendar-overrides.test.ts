@@ -41,16 +41,21 @@ test("imported schedule edits preserve the feed occurrence and its matching rule
     {start:"2026-11-10",end:"2026-11-12",allDay:true});
 });
 
-test("inferred series follow the original weekday and title in the calendar's local time",()=>{
+test("inferred series follow the original weekday, title and start in the calendar's local time",()=>{
   const first={id:"first",connectionId:"import",title:"Training",start:"2026-03-22T23:30:00.000Z",
     end:"2026-03-23T00:30:00.000Z",allDay:false,location:"",description:""};
   const monday={...first,id:"later",title:"Bereits umbenannt",originalTitle:"Training",
     originalStart:"2026-03-29T22:30:00.000Z",start:"2026-03-30T22:30:00.000Z",end:"2026-03-30T23:30:00.000Z"};
   const tuesday={...first,id:"different",start:"2026-03-30T22:30:00.000Z",end:"2026-03-30T23:30:00.000Z"};
   const sameDate={...first,id:"same",start:"2026-03-23T08:30:00.000Z"};
-  assert.equal(hasMatchingCalendarWeekday([first,tuesday,sameDate],first,"Europe/Berlin"),false);
+  const wrongTime={...first,id:"later-in-day",start:"2026-03-30T08:30:00.000Z"};
+  const allDay={...first,id:"all-day",start:"2026-03-30",end:"2026-03-31",allDay:true};
+  assert.equal(hasMatchingCalendarWeekday([first,tuesday,sameDate,wrongTime,allDay],first,"Europe/Berlin"),false);
   assert.equal(hasMatchingCalendarWeekday([first,monday,tuesday],first,"Europe/Berlin"),true);
   const inferred:CalendarRule={connectionId:"import",kind:"weekday",key:calendarWeekdayKey(first,"Europe/Berlin")!.key,
     title:"Laufen",label:"Training",color:"",hidden:0};
-  assert.deepEqual(applyCalendarRules([first,monday,tuesday],[inferred]).map(event=>event.title),["Laufen","Laufen","Training"]);
+  assert.deepEqual(applyCalendarRules([first,monday,tuesday,wrongTime,allDay],[inferred]).map(event=>event.title),
+    ["Laufen","Laufen","Training","Training","Training"]);
+  const legacy={...inferred,key:JSON.stringify(["Europe/Berlin","Mon","training"])};
+  assert.equal(applyCalendarRules([wrongTime],[legacy])[0]?.title,"Laufen");
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { Plus, X } from "lucide-react";
+import { BookOpen, CalendarDays, FileText, Map, Plus, X } from "lucide-react";
 import { readNoteLines } from "./planner-notepad";
 import { notebookFolder } from "@/lib/notebook";
 import { boardPreferenceKey, boardTabOptionsKey, defaultBoardAccent } from "@/lib/sketchboard";
@@ -51,6 +51,8 @@ export default function NotebookNavigation({
   onSettings: (key: string) => void;
 }) {
   const [renaming,setRenaming] = useState<string|null>(null);
+  const tabIcon=(key:string)=>titles[key]?.kind==="journal" ? BookOpen
+    : /^(week|month|day|year):/.test(key) ? CalendarDays : FileText;
   const titleFor = (key:string) => titles[key]?.kind==="journal" ? "Tagebuch" : titles[key]?.title || notebookTitle(key, values[key] || "");
   const [maps, setMaps] = useState<
     { id: string; title: string; color: string }[]
@@ -148,8 +150,9 @@ export default function NotebookNavigation({
           } catch {}
         }}
       >
-        {tabs.map((key) => (
-          <div
+        {tabs.map((key) => {
+          const Icon=tabIcon(key);
+          return <div
             className="notebook-tab"
             data-kind={titles[key]?.kind}
             key={key}
@@ -210,7 +213,8 @@ export default function NotebookNavigation({
                 onOpen(key);
               }}
             >
-              {titleFor(key)}
+              <Icon size={14} aria-hidden="true"/>
+              <span>{titleFor(key)}</span>
             </button>}
             {key !== pinned && (
               <button
@@ -222,7 +226,7 @@ export default function NotebookNavigation({
               </button>
             )}
           </div>
-        ))}
+        })}
         {maps.map((item) => (
           <div
             className="notebook-tab notebook-map-tab"
@@ -236,6 +240,7 @@ export default function NotebookNavigation({
           >
             <button
               type="button"
+              aria-current={map===item.id?"page":undefined}
               onClick={() => setMap(item.id)}
               onDoubleClick={() =>
                 window.top?.location.assign(
@@ -243,7 +248,8 @@ export default function NotebookNavigation({
                 )
               }
             >
-              {item.title}
+              <Map size={14} aria-hidden="true"/>
+              <span>{item.title}</span>
             </button>
             <button
               type="button"

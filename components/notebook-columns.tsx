@@ -9,13 +9,14 @@ import {
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const minimumWidth = 48;
 
-export default function NotebookColumns({ layout, onChange, onRemove, onSettings, renderLesson, heading, onHeading, onAddRow, onJournal, highlight, render, footer }: {
+export default function NotebookColumns({ layout, onChange, onRemove, onSettings, renderLesson, heading, headingSelection, onHeading, onAddRow, onJournal, highlight, render, footer }: {
   layout: NotebookLayout;
   onChange: (layout: NotebookLayout) => void;
   onRemove: (column: NotebookColumn, remaining: NotebookColumn[]) => Promise<void>;
   onSettings: (column: NotebookColumn) => void;
   renderLesson?: (column:NotebookColumn,index:number)=>ReactNode;
   heading: (column:NotebookColumn)=>string;
+  headingSelection?: (column:NotebookColumn)=>string|undefined;
   onHeading: (column:NotebookColumn,title:string)=>void;
   onAddRow: (column:NotebookColumn)=>void;
   onJournal?: (index:number)=>void;
@@ -153,6 +154,7 @@ export default function NotebookColumns({ layout, onChange, onRemove, onSettings
                 <input
                   key={title}
                   className="notebook-column-title"
+                  data-task-id={headingSelection?.(column)}
                   aria-label={`Überschrift für Spalte ${index + 1}`}
                   defaultValue={title}
                   maxLength={120}

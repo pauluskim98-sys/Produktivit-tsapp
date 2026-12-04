@@ -18,7 +18,7 @@ function sourceDay(event:CalendarEvent,zone:string) {
   const timeZone=start.length===10?"UTC":zone;
   let formatter=weekdayFormatters.get(timeZone);
   if(!formatter){
-    try {formatter=new Intl.DateTimeFormat("en-CA",{timeZone,weekday:"short",year:"numeric",month:"2-digit",day:"2-digit"});}
+    try {formatter=new Intl.DateTimeFormat("en-CA",{timeZone,weekday:"short",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});}
     catch {return null;}
     if(weekdayFormatters.size>=64)weekdayFormatters.clear();
     weekdayFormatters.set(timeZone,formatter);
@@ -26,19 +26,22 @@ function sourceDay(event:CalendarEvent,zone:string) {
   const date=new Date(start);
   if(!Number.isFinite(date.valueOf()))return null;
   const parts=Object.fromEntries(formatter.formatToParts(date).map(part=>[part.type,part.value]));
-  return {weekday:parts.weekday,date:`${parts.year}-${parts.month}-${parts.day}`};
+  return {weekday:parts.weekday,date:`${parts.year}-${parts.month}-${parts.day}`,
+    time:start.length===10 ? "all-day" : `${parts.hour}:${parts.minute}`};
 }
 export function calendarWeekdayKey(event:CalendarEvent,zone:string) {
   const title=eventTitleKey(event.originalTitle || event.title);
   if(event.seriesId || !title || title.length>300 || !zone || zone.length>80)return null;
   const day=sourceDay(event,zone);
-  return day?{key:JSON.stringify([zone,day.weekday,title]),date:day.date}:null;
+  return day?{key:JSON.stringify([zone,day.weekday,title,day.time]),date:day.date}:null;
 }
-export function readCalendarWeekdayKey(value:string):[string,string,string]|null {
+export function readCalendarWeekdayKey(value:string):[string,string,string,string?]|null {
   try {
     const raw=JSON.parse(value);
-    if(Array.isArray(raw) && raw.length===3 && raw.every(part=>typeof part==="string") &&
-      raw[0] && raw[0].length<=80 && weekdays.includes(raw[1]) && raw[2] && raw[2].length<=300) return [raw[0],raw[1],raw[2]];
+    if(Array.isArray(raw) && (raw.length===3 || raw.length===4) && raw.every(part=>typeof part==="string") &&
+      raw[0] && raw[0].length<=80 && weekdays.includes(raw[1]) && raw[2] && raw[2].length<=300 &&
+      (raw.length===3 || raw[3]==="all-day" || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw[3])))
+      return [raw[0],raw[1],raw[2],raw[3]];
   }catch{}
   return null;
 }
@@ -63,7 +66,10 @@ export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[])
       const title=eventTitleKey(event.originalTitle||event.title);
       if(rule.kind==="weekday"){
         const pattern=readCalendarWeekdayKey(rule.key);
-        return !event.seriesId && !!pattern && title===pattern[2] && sourceDay(event,pattern[0])?.weekday===pattern[1];
+        if(event.seriesId || !pattern || title!==pattern[2])return false;
+        const day=sourceDay(event,pattern[0]);
+        // Existing three-part rules keep the scope that was saved before start times were stored.
+        return day?.weekday===pattern[1] && (pattern[3]===undefined || day.time===pattern[3]);
       }
       if(rule.kind==="group-title")return title===rule.key;
       return rule.kind==="title" ? !event.seriesId && title===rule.key : title.includes(rule.key);
