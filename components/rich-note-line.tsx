@@ -180,7 +180,10 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
           field.current?.focus();current.removeAllRanges();current.addRange(range);
           onMakeTodos(...offsets());current.removeAllRanges();setOpen(false);
         }}>☑</button>}
-      <label>Farbe <ColorSwatches name="rich-note-line-0" onChange={(event)=>apply("foreColor",event.target.value)} /></label>
+      <ColorSwatches name="rich-note-line-0" label="Textfarbe" rememberCustom onChange={(event)=>{
+        apply("foreColor",event.target.value);
+        void onBlur();
+      }}/>
     </div>,document.body)}
   </div>;
 }

@@ -401,7 +401,7 @@ function MobileDay({
     </button>
   );
 }
-export default function Planner() {
+export default function Planner({privateAccount=false}:{privateAccount?:boolean}) {
   useEffect(() => {
     const embedded = window.parent !== window && new URLSearchParams(location.search).has("boardNotes");
     if (embedded) document.documentElement.classList.add("lifemap-notes-frame");
@@ -3363,6 +3363,7 @@ export default function Planner() {
         onRefresh={async()=>{await load();setSelectedIds([]);setPicked(null);}} onClose={()=>{setCalendarEventEdit(null);setCalendarDeleteOnly(false);setCalendarScheduleDraft(null);}}/>}
       {settings && (
         <Settings
+          privateAccount={privateAccount}
           state={state}
           shortcutHints={shortcutHints}
           onClose={() => {
@@ -5111,6 +5112,7 @@ function TodoChat({
   );
 }
 function Settings({
+  privateAccount,
   state,
   shortcutHints,
   onClose,
@@ -5119,6 +5121,7 @@ function Settings({
   accent,
   onAccent,
 }: {
+  privateAccount: boolean;
   state: AppState;
   shortcutHints: ReturnType<typeof useShortcutPreferences>;
   accent: string;
@@ -5165,6 +5168,14 @@ function Settings({
             <X size={18} />
           </IconButton>
         </div>
+        <details className="settings-section">
+          <summary>Konto</summary>
+          {privateAccount ? (
+            <form action="/api/auth/logout" method="post">
+              <button type="submit" className="secondary-button">Abmelden</button>
+            </form>
+          ) : <p>Lokale Nutzung</p>}
+        </details>
         <h3>Kalender</h3>
         <div className="connection-list">
           {state.connections.map((c) => (

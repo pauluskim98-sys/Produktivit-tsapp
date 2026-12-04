@@ -28,6 +28,20 @@ const colors = [
   ),
 ];
 
+const presetChange = "lifemap-color-presets-changed";
+const colorPattern = /^#[0-9a-f]{6}$/i;
+
+function savedColors(key: string, fallback: string[]) {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) || "null");
+    if (Array.isArray(saved) && saved.length >= 5 && saved.length <= 6 &&
+        saved.every(color => typeof color === "string" && colorPattern.test(color))) {
+      return saved;
+    }
+  } catch {}
+  return fallback;
+}
+
 export default function ColorSwatches({
   name,
   value,
@@ -35,6 +49,8 @@ export default function ColorSwatches({
   presets = defaults,
   presetGroup,
   compactBackground = false,
+  rememberCustom = false,
+  label = name,
 }: {
   name: string;
   value?: string;
@@ -42,6 +58,8 @@ export default function ColorSwatches({
   presets?: string[];
   presetGroup?: string;
   compactBackground?: boolean;
+  rememberCustom?: boolean;
+  label?: string;
 }) {
   const key =
     "lifemap-color-presets:" + name + (presetGroup ? ":" + presetGroup : "");
@@ -52,20 +70,23 @@ export default function ColorSwatches({
     slot: number | null;
   } | null>(null);
   const [custom, setCustom] = useState(false);
+  const [customColor, setCustomColor] = useState(defaults[0]);
   const popup = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || "null");
-      if (
-        Array.isArray(saved) &&
-        saved.length === 5 &&
-        saved.every((c) => /^#[0-9a-f]{6}$/i.test(c))
-      )
-        setFavorites(saved);
-      else setFavorites(presets.slice(0, 5));
-    } catch {
-      setFavorites(presets.slice(0, 5));
-    }
+    const refresh = () => setFavorites(savedColors(key, presets.slice(0, 5)));
+    const fromStorage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) refresh();
+    };
+    const fromPicker = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === key) refresh();
+    };
+    refresh();
+    window.addEventListener("storage", fromStorage);
+    window.addEventListener(presetChange, fromPicker);
+    return () => {
+      window.removeEventListener("storage", fromStorage);
+      window.removeEventListener(presetChange, fromPicker);
+    };
   }, [key, presets]);
   useEffect(() => {
     if (!panel) return;
@@ -85,6 +106,8 @@ export default function ColorSwatches({
   const open = (target: HTMLElement, slot: number | null) => {
     const rect = target.getBoundingClientRect();
     setCustom(false);
+    const current = slot === null ? value : favorites[slot];
+    setCustomColor(current && colorPattern.test(current) ? current : defaults[0]);
     setPanel({
       x: Math.max(8, Math.min(innerWidth - 280, rect.left)),
       y: Math.max(8, Math.min(innerHeight - 290, rect.bottom + 6)),
@@ -92,15 +115,23 @@ export default function ColorSwatches({
     });
   };
   const choose = (color: string) => {
-    if (panel?.slot != null) {
-      const next = favorites.map((c, i) => (i === panel.slot ? color : c));
-      setFavorites(next);
-      localStorage.setItem(key, JSON.stringify(next));
+    if (colorPattern.test(color)) {
+      setCustomColor(color);
+      if (panel && (panel.slot !== null || (rememberCustom && !compactBackground))) {
+        const next = [...savedColors(key, favorites)];
+        const slot = panel.slot ?? (next.includes(color) ? null : 5);
+        if (slot !== null) {
+          next[slot] = color;
+          localStorage.setItem(key, JSON.stringify(next));
+          setFavorites(next);
+          window.dispatchEvent(new CustomEvent(presetChange, { detail: key }));
+        }
+      }
     }
     onChange({ target: { value: color } });
   };
   return (
-    <span className="color-swatches" role="group" aria-label={name}>
+    <span className="color-swatches" role="group" aria-label={label}>
       {!compactBackground &&
         favorites.map((color, i) => (
           <button
@@ -109,7 +140,7 @@ export default function ColorSwatches({
             className="color-dot"
             style={{ background: color }}
             title={color + " · Doppelklick zum Ändern"}
-            aria-label={name + " " + color}
+            aria-label={label + " " + color}
             aria-pressed={value === color}
             onClick={() => onChange({ target: { value: color } })}
             onDoubleClick={(e) => open(e.currentTarget, i)}
@@ -118,8 +149,8 @@ export default function ColorSwatches({
       <button
         type="button"
         className="color-more"
-        title={compactBackground ? name : "Weitere Farben"}
-        aria-label={name + " – weitere Farben"}
+        title={compactBackground ? label : "Weitere Farben"}
+        aria-label={label + " – weitere Farben"}
         aria-expanded={!!panel}
         style={
           compactBackground
@@ -138,7 +169,7 @@ export default function ColorSwatches({
             ref={popup}
             className="color-popup"
             role="dialog"
-            aria-label={name}
+            aria-label={label}
             style={{ left: panel.x, top: panel.y }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -176,7 +207,7 @@ export default function ColorSwatches({
               <input
                 type="color"
                 aria-label="Individuelle Farbe"
-                value={/^#[0-9a-f]{6}$/i.test(value ?? "") ? value : "#30333b"}
+                value={customColor}
                 onChange={(e) => choose(e.target.value)}
               />
             ) : (

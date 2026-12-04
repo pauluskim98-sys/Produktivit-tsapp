@@ -375,7 +375,10 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           <label>Größe <select value={line.size||14} onChange={(e)=>patch(i,{size:Number(e.target.value)})}>{[12,14,16,20,24,30].map((n)=><option key={n}>{n}</option>)}</select></label>
           <button type="button" aria-pressed={!!line.bold} onClick={()=>patch(i,{bold:!line.bold})}>Fett</button>
           <button type="button" aria-pressed={!!line.italic} onClick={()=>patch(i,{italic:!line.italic})}>Kursiv</button>
-          <label>Farbe <ColorSwatches name="planner-notepad-0" value={line.color||"#28392f"} onChange={(e)=>patch(i,{color:e.target.value})} /></label>
+          <ColorSwatches name="planner-notepad-0" label="Textfarbe" rememberCustom value={line.color||"#28392f"} onChange={event=>{
+            patch(i,{color:event.target.value});
+            void onBlur();
+          }}/>
           <button type="button" onClick={()=>line.box?removeBox(i):patch(i,{box:true,plain:undefined,done:false})}>{line.box?"Kästchen entfernen":"Kästchen einfügen"}</button>
           <button type="button" onClick={()=>setMenu(null)}>Schließen</button>
         </div>}

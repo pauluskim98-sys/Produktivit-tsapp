@@ -7280,7 +7280,7 @@ function BoardEditor() {
 
                 <div className="lm-compact-format">
                   <ColorSwatches
-                    name="Formfüllung"
+                    name="Formfüllung" rememberCustom
                     presetGroup={preferences.paletteStyle}
                     value={data.fill}
                     onChange={(e) => format({ fill: e.target.value })}
@@ -7375,7 +7375,7 @@ function BoardEditor() {
                 </div>
                 <div className="lm-compact-format">
                   <ColorSwatches
-                    name="Formrand"
+                    name="Formrand" rememberCustom
                     value={data.stroke}
                     onChange={(e) => format({ stroke: e.target.value })}
                   />
@@ -7447,7 +7447,7 @@ function BoardEditor() {
                 </div>
                 <div className="lm-compact-format">
                   <ColorSwatches
-                    name="Formtext"
+                    name="Formtext" rememberCustom
                     value={data.color}
                     onChange={(e) => format({ color: e.target.value })}
                   />
@@ -7657,18 +7657,15 @@ function BoardEditor() {
                       ))}
                     </select>
                   </label>
-                  <label>
-                    Textfarbe{" "}
-                    <ColorSwatches
-                      name="Linientext"
-                      value={caption.color}
-                      onChange={(e) => setCaption({ color: e.target.value })}
-                    />
-                  </label>
+                  <ColorSwatches
+                    name="Linientext" rememberCustom
+                    value={caption.color}
+                    onChange={(e) => setCaption({ color: e.target.value })}
+                  />
                   <label>
                     Schrifthintergrund{" "}
                     <ColorSwatches
-                      name="Linientext-Hintergrund"
+                      name="Linientext-Hintergrund" rememberCustom
                       value={
                         caption.background === "transparent"
                           ? "#ffffff"
@@ -7703,26 +7700,23 @@ function BoardEditor() {
                     }
                   />
                 </fieldset>
-                <label>
-                  Farbe
-                  <ColorSwatches
-                    name="Linienfarbe"
-                    value={String(edge.style?.stroke || "#8b8797")}
-                    onChange={(e) =>
-                      formatEdge({
-                        style: { ...edge.style, stroke: e.target.value },
-                        ...(edge.markerEnd
-                          ? {
-                              markerEnd: {
-                                type: "arrowclosed" as never,
-                                color: e.target.value,
-                              },
-                            }
-                          : {}),
-                      })
-                    }
-                  />
-                </label>
+                <ColorSwatches
+                  name="Linienfarbe" rememberCustom
+                  value={String(edge.style?.stroke || "#8b8797")}
+                  onChange={(e) =>
+                    formatEdge({
+                      style: { ...edge.style, stroke: e.target.value },
+                      ...(edge.markerEnd
+                        ? {
+                            markerEnd: {
+                              type: "arrowclosed" as never,
+                              color: e.target.value,
+                            },
+                          }
+                        : {}),
+                    })
+                  }
+                />
                 <label>
                   Stärke
                   <FormatSamples
@@ -7910,7 +7904,7 @@ function BoardEditor() {
             }
           >
             {["rectangle","rounded","circle","ellipse","diamond","sticky","text","folder","polygon","symbols"].includes(tool) &&
-              <ColorSwatches name="Farbe für neues Element" value={creationColor(tool==="symbols"?"symbol":tool as ShapeKind)}
+              <ColorSwatches name="Farbe für neues Element" rememberCustom value={creationColor(tool==="symbols"?"symbol":tool as ShapeKind)}
                 presets={tool==="text" || tool==="symbols" ? ["#29352f",...palette.slice(0,5)] : palette}
                 onChange={event=>setCreationColors(colors=>({...colors,[tool]:event.target.value}))}/>}
             {tool === "connect" && !selectedEdges.length && (
@@ -7981,19 +7975,16 @@ function BoardEditor() {
                     </button>
                   ))}
                 </span>
-                <label>
-                  Farbe{" "}
-                  <ColorSwatches
-                    name="Verbindung"
-                    value={connection.color}
-                    onChange={(e) =>
-                      setConnectionOverride({
-                        ...connection,
-                        color: e.target.value,
-                      })
-                    }
-                  />
-                </label>
+                <ColorSwatches
+                  name="Verbindung" rememberCustom
+                  value={connection.color}
+                  onChange={(e) =>
+                    setConnectionOverride({
+                      ...connection,
+                      color: e.target.value,
+                    })
+                  }
+                />
                 <label>
                   Stärke{" "}
                   <input
@@ -8105,7 +8096,7 @@ function BoardEditor() {
                   <Eraser size={18} />
                 </button>
                 <ColorSwatches
-                  name="Stift"
+                  name="Stift" rememberCustom
                   value={pen.color}
                   onChange={(e) =>
                     setPenOverride({ ...pen, color: e.target.value })
@@ -8747,7 +8738,7 @@ function BoardEditor() {
               )}
 
               <ColorSwatches
-                name="Färber"
+                name="Färber" rememberCustom
                 value={fill}
                 onChange={(e) => {
                   setFill(e.target.value);
