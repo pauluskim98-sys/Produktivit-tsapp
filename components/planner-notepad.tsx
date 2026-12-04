@@ -1,5 +1,5 @@
 "use client";
-import { sliceNoteRuns } from "@/lib/note-format";
+import { finishChecklistLine, sliceNoteRuns, withoutChecklistBox } from "@/lib/note-format";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
@@ -14,7 +14,7 @@ import type { NotePreferences } from "@/lib/note-todos";
 import { parkedNoteTag } from "@/lib/planner-day";
 import { record } from "@/lib/client-history";
 import { NoteTodoCheck } from "./note-todo-board";
-type Line = { text:string; box:boolean; done?:boolean; size?:number; bold?:boolean; italic?:boolean; color?:string; taskId?:string; picture?:NotePicture; heading?:string; height?:number; resizable?:boolean; columnHeading?:boolean; lesson?:NotebookLesson; mood?:NotebookMood; runs?:NoteRun[] };
+type Line = { text:string; box:boolean; plain?:boolean; done?:boolean; size?:number; bold?:boolean; italic?:boolean; color?:string; taskId?:string; picture?:NotePicture; heading?:string; height?:number; resizable?:boolean; columnHeading?:boolean; lesson?:NotebookLesson; mood?:NotebookMood; runs?:NoteRun[] };
 const prefix="lifemap-lines:v1\n";
 const blank=(text="",box=false):Line=>({text,box});
 export function readNoteLines(value:string):Line[] {
@@ -64,7 +64,7 @@ function columnHeadingIndex(lines:Line[], legacyTitle?:string){
   const explicit=lines.findIndex(line=>line.columnHeading);
   if(explicit>=0)return explicit;
   const first=lines[0];
-  return !legacyTitle && first && !first.taskId && !first.picture && !first.mood && !first.lesson && !first.box && !noteAttachment(first.text) ? 0 : -1;
+  return !legacyTitle && first && !first.taskId && !first.picture && !first.mood && !first.lesson && !first.box && !first.plain && !noteAttachment(first.text) ? 0 : -1;
 }
 export function notebookColumnHeading(value:string,legacyTitle?:string){
   const lines=readNoteLines(value);
@@ -167,7 +167,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   const titleIndex=columnHeader ? columnHeadingIndex(lines,columnHeader.legacyTitle) : -1;
   if(todoMode) {
     for(const [index,line] of lines.entries()) {
-      if(index!==titleIndex && !(titled && index===0) && !line.taskId && !line.picture && !line.mood && !line.lesson) lines[index]={...line,box:true};
+      if(index!==titleIndex && !(titled && index===0) && !line.plain && !line.taskId && !line.picture && !line.mood && !line.lesson) lines[index]={...line,box:true};
     }
     if(!lines.some((line,index)=>index!==titleIndex && !(titled && index===0) && !line.taskId && !line.picture && !line.mood && !line.lesson && !noteAttachment(line.text) && !line.done)) lines.push(blank("",true));
   }
@@ -175,7 +175,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   if(titled && lines.length===1)lines.push(blank("",todoMode));
   if(columnHeader && !lines.some((line,index)=>index!==titleIndex && !line.taskId && !line.mood && !line.lesson && !line.picture))lines.push(blank("",todoMode));
   const emptyRows=lines.filter((line,index)=>index!==titleIndex && !(titled && index===0) && !line.text && !line.heading && !line.taskId && !line.picture && !line.mood && !line.lesson).length;
-  for(let i=emptyRows;i<rows;i++)lines.push(blank("",todoMode));
+  for(let i=emptyRows;i<rows;i++)lines.push(todoMode ? withoutChecklistBox(blank()) : blank());
   const hintIndex = !columnHeader || columnHeader.showHint
     ? lines.findIndex((line,index)=>index!==titleIndex && !line.taskId && !line.picture && !line.mood && !line.lesson && !noteAttachment(line.text))
     : -1;
@@ -232,14 +232,45 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
   function insert(i:number, before:string, after:string) { commit([...lines.slice(0,i),{...lines[i],text:before},blank(after,lines[i].box),...lines.slice(i+1)]); requestAnimationFrame(()=>{fields.current[i+1]?.focus();fields.current[i+1]?.setSelectionRange(0,0);}); }
-  const removeTodoLine=(index:number)=>{
-    const row=lines[index];
-    if(!row?.box || row.taskId)return;
-    const next=row.heading || row.resizable || row.height
-      ? lines.map((line,i)=>i===index ? {...blank("",todoMode),heading:line.heading,resizable:line.resizable,height:line.height} : line)
-      : lines.filter((_,i)=>i!==index);
-    commit(next);
-  };
+  function focusLine(index:number) {
+    requestAnimationFrame(()=>{
+      const field=split.current?.querySelector<HTMLElement>(
+        `[data-notebook-row-index="${index}"] :is(.rich-note-field,textarea)`,
+      );
+      field?.focus();
+      if(field instanceof HTMLTextAreaElement)field.setSelectionRange(0,0);
+      else if(field){
+        const caret=document.createRange();
+        caret.selectNodeContents(field);caret.collapse(true);
+        const selection=window.getSelection();
+        selection?.removeAllRanges();selection?.addRange(caret);
+      }
+    });
+  }
+  function removeBox(index:number){
+    patch(index,withoutChecklistBox(lines[index]));
+    focusLine(index);
+  }
+  function handleChecklistKey(event:React.KeyboardEvent, index:number, start:number, end:number) {
+    const line=lines[index];
+    if(event.nativeEvent.isComposing)return false;
+    const atStart=start===0 && end===0;
+    const remove=line.box && atStart && (event.key==="Backspace" || (event.key==="Delete" && !line.text));
+    const enter=(todoMode || line.box) && event.key==="Enter" && !event.shiftKey;
+    if(!remove && !enter)return false;
+    event.preventDefault();event.stopPropagation();
+    if(remove)removeBox(index);
+    else {
+      commit(finishChecklistLine(lines,index,start,end));
+      focusLine(index+1);
+    }
+    return true;
+  }
+  function handleCheckboxKey(event:React.KeyboardEvent, index:number){
+    if(!["Backspace","Delete"].includes(event.key))return;
+    event.preventDefault();event.stopPropagation();
+    removeBox(index);
+  }
   async function upload(files: File[]) {
     if (!files.length) return;
     setBusy(true); setError("");
@@ -296,7 +327,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           const content=<RichNoteLine text={line.text}
             runs={line.runs || ((line.size || line.bold || line.italic || line.color) ? [{text:line.text,size:line.size,bold:line.bold,italic:line.italic,color:line.color}] : undefined)}
             label={`${label}, Zeile ${i+1}`} preferences={preferences} autoFocus={autoFocus && i===0} compact={compact || line.box}
-            placeholder={line.box?"To-do hinzufügen …":i===hintIndex?"Notiz schreiben …":""}
+            placeholder={line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":""}
             onMakeTodos={!line.box ? (start,end)=>{
               const runs=line.runs ?? [{text:line.text}];
               const fragment=(from:number,to:number,box=false):Line=>({...blank(line.text.slice(from,to),box),runs:sliceNoteRuns(runs,from,to)});
@@ -313,44 +344,12 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
               commit(next);
             } : undefined}
             onChange={(text,runs)=>patch(i,{text,runs})} onBlur={onBlur} onFiles={(files)=>void upload(files)}
-            onKeyDown={(event,start,end)=>{
-              if(!line.box || event.nativeEvent.isComposing)return;
-              if(event.key==="Enter" && !event.shiftKey){
-                event.preventDefault();
-                event.stopPropagation();
-                const row=event.currentTarget.closest(".notebook-text-row");
-                const next=[...lines];
-                const runs=line.runs ?? [{text:line.text}];
-                next.splice(i,1,{...line,text:line.text.slice(0,start),runs:sliceNoteRuns(runs,0,start)},
-                  {...blank(line.text.slice(end),true),runs:sliceNoteRuns(runs,end,line.text.length)});
-                commit(next);
-                requestAnimationFrame(()=>row?.nextElementSibling?.querySelector<HTMLElement>(".rich-note-field")?.focus());
-              }
-              if(todoMode && start===end && ((event.key==="Backspace" && start===0) ||
-                (event.key==="Delete" && end===line.text.length))){
-                event.preventDefault();event.stopPropagation();
-                const row=event.currentTarget.closest(".notebook-text-row");
-                const parent=row?.parentElement;
-                removeTodoLine(i);
-                requestAnimationFrame(()=>{
-                  const fields=parent?.querySelectorAll<HTMLElement>(".rich-note-field");
-                  if(fields?.length)fields[Math.min(i,fields.length-1)]?.focus();
-                });
-              } else if(event.key==="Backspace" && !todoMode && start===0 && end===0){
-                event.preventDefault();
-                event.stopPropagation();
-                patch(i,{box:false,done:false});
-              }
-            }}/>;
+            onKeyDown={(event,start,end)=>{handleChecklistKey(event,i,start,end);}}/>;
           if(!line.box)return content;
           return <div className="note-line">
             <input type="checkbox" aria-label={`Zeile ${i+1} abhaken`} checked={!!line.done}
               onChange={event=>{patch(i,{done:event.target.checked});if(todoMode)void onBlur();}}
-              onKeyDown={event=>{
-                if(todoMode && ["Backspace","Delete"].includes(event.key)){
-                  event.preventDefault();event.stopPropagation();removeTodoLine(i);
-                } else if(!todoMode && event.key==="Backspace"){event.preventDefault();patch(i,{box:false,done:false});}
-              }}/>
+              onKeyDown={event=>handleCheckboxKey(event,i)}/>
             {content}
           </div>;
         }
@@ -364,16 +363,12 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
             commit(next);
           }}/>;
         return <div className="note-line" key={i} onContextMenu={(e)=>{e.preventDefault();e.stopPropagation();setMenu(menu===i?null:i);}}>
-        {line.box && <input type="checkbox" aria-label={`Zeile ${i+1} abhaken`} checked={!!line.done} onChange={(e)=>{patch(i,{done:e.target.checked});if(todoMode)void onBlur();}} onKeyDown={(e)=>{if(!todoMode && e.key==="Backspace"){e.preventDefault();e.stopPropagation();patch(i,{box:false,done:false});fields.current[i]?.focus();}}}/>}
-        <textarea autoFocus={autoFocus && i===0} ref={(el)=>{fields.current[i]=el;}} rows={1} aria-label={`${label}, Zeile ${i+1}`} value={line.text} placeholder={!line.text && (i===0 || todoPanel || todoMode) ? (line.box?"To-do hinzufügen …":i===hintIndex?"Notiz schreiben …":"") : ""} onBlur={onBlur}
+        {line.box && <input type="checkbox" aria-label={`Zeile ${i+1} abhaken`} checked={!!line.done} onChange={(e)=>{patch(i,{done:e.target.checked});if(todoMode)void onBlur();}} onKeyDown={event=>handleCheckboxKey(event,i)}/>}
+        <textarea autoFocus={autoFocus && i===0} ref={(el)=>{fields.current[i]=el;}} rows={1} aria-label={`${label}, Zeile ${i+1}`} value={line.text} placeholder={!line.text && (i===0 || todoPanel || todoMode) ? (line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":"") : ""} onBlur={onBlur}
           style={{fontSize:line.size||(compact?11:14),fontWeight:line.bold?700:400,fontStyle:line.italic?"italic":"normal",color:line.color,textDecoration:line.done?"line-through":"none"}}
           onChange={(e)=>patch(i,{text:e.target.value})} onKeyDown={(e)=>{if(e.nativeEvent.isComposing)return; const el=e.currentTarget;
+            if(handleChecklistKey(e,i,el.selectionStart,el.selectionEnd))return;
             if(e.key==="Enter" && !e.shiftKey){e.preventDefault();e.stopPropagation();insert(i,line.text.slice(0,el.selectionStart),line.text.slice(el.selectionEnd));}
-            if(todoMode && line.box && el.selectionStart===el.selectionEnd &&
-              ((e.key==="Backspace" && el.selectionStart===0) || (e.key==="Delete" && el.selectionEnd===line.text.length))){
-              e.preventDefault();e.stopPropagation();removeTodoLine(i);return;
-            }
-            if(!todoMode && e.key==="Backspace" && line.box && el.selectionStart===0 && el.selectionEnd===0){e.preventDefault();e.stopPropagation();patch(i,{box:false,done:false});return;}
             if(e.key==="Backspace" && !line.text && i>0){e.preventDefault();e.stopPropagation();commit(lines.filter((_,j)=>i!==j));requestAnimationFrame(()=>fields.current[i-1]?.focus());}
           }} onPaste={(e)=>{if(e.clipboardData.files.length){e.preventDefault();void upload(Array.from(e.clipboardData.files));return;} const text=e.clipboardData.getData("text");if(!/\r?\n/.test(text))return;e.preventDefault();const el=e.currentTarget;const pasted=text.split(/\r?\n/);commit([...lines.slice(0,i),{...line,text:line.text.slice(0,el.selectionStart)+pasted[0]},...pasted.slice(1).map((t,j)=>blank(t+(j===pasted.length-2?line.text.slice(el.selectionEnd):""),line.box)),...lines.slice(i+1)]);}} />
         {menu===i && <div ref={formatRef} className="note-format selection-toolbar" aria-label="Zeile formatieren">
@@ -381,7 +376,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           <button type="button" aria-pressed={!!line.bold} onClick={()=>patch(i,{bold:!line.bold})}>Fett</button>
           <button type="button" aria-pressed={!!line.italic} onClick={()=>patch(i,{italic:!line.italic})}>Kursiv</button>
           <label>Farbe <ColorSwatches name="planner-notepad-0" value={line.color||"#28392f"} onChange={(e)=>patch(i,{color:e.target.value})} /></label>
-          <button type="button" onClick={()=>patch(i,{box:!line.box,done:false})}>{line.box?"Kästchen entfernen":"Kästchen einfügen"}</button>
+          <button type="button" onClick={()=>line.box?removeBox(i):patch(i,{box:true,plain:undefined,done:false})}>{line.box?"Kästchen entfernen":"Kästchen einfügen"}</button>
           <button type="button" onClick={()=>setMenu(null)}>Schließen</button>
         </div>}
       </div>;
@@ -437,7 +432,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     const source=(event.target as Element).closest<HTMLElement>("[data-notebook-row-index]");
     const row=source ? Number(source.dataset.notebookRowIndex) : -1;
     const insertAt=row>=0 ? row + (lines[row]?.text || lines[row]?.picture ? 1 : 0) : lines.length;
-    const incoming=copiedNotebookLines.lines.map(line=>({...line,columnHeading:undefined,box:todoMode || line.box}));
+    const incoming=copiedNotebookLines.lines.map(line=>({...line,columnHeading:undefined,box:(!line.plain && todoMode) || line.box}));
     const next=[...lines.slice(0,insertAt),...incoming,...lines.slice(insertAt)];
     event.preventDefault();
     event.stopPropagation();

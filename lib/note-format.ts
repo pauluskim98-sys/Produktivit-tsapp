@@ -36,3 +36,38 @@ export function sliceNoteRuns(runs: NoteRun[], start: number, end: number) {
     return text ? [{...run,text}] : [];
   });
 }
+
+type ChecklistLine = {
+  text: string;
+  box: boolean;
+  plain?: boolean;
+  done?: boolean;
+  runs?: NoteRun[];
+  size?: number;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+};
+
+export function withoutChecklistBox<T extends ChecklistLine>(line: T): T {
+  return {...line,box:false,plain:true,done:false};
+}
+
+export function finishChecklistLine<T extends ChecklistLine>(
+  lines: readonly T[], index: number, start: number, end: number,
+): Array<T | ChecklistLine> {
+  const line=lines[index];
+  const before={
+    ...line,
+    text:line.text.slice(0,start),
+    runs:line.runs && sliceNoteRuns(line.runs,0,start),
+  };
+  const next:ChecklistLine={
+    text:line.text.slice(end),
+    box:true,
+    runs:line.runs && sliceNoteRuns(line.runs,end,line.text.length),
+    size:line.size,color:line.color,bold:line.bold,italic:line.italic,
+  };
+  return [...lines.slice(0,index),before,next,...lines.slice(index+1)]
+    .map((row,position)=>position!==index+1 && row.box && !row.text.trim() ? withoutChecklistBox(row) : row);
+}
