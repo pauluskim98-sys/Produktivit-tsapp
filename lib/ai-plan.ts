@@ -1,4 +1,4 @@
-import { TASK_COLOR_VALUES } from "./task-colors.ts";
+import { TASK_COLOR_FAMILIES } from "./task-colors.ts";
 import type { Todo } from "./types";
 import { validTodo } from "./validation.ts";
 export interface PlanItem {
@@ -61,7 +61,7 @@ export const planSchema = {
           duration: { type: ["integer", "null"] },
           color: {
             type: "string",
-            enum: TASK_COLOR_VALUES,
+            enum: TASK_COLOR_FAMILIES,
           },
           description: { type: "string" },
         },

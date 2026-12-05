@@ -1,4 +1,5 @@
 "use client";
+import { taskColorStyle } from "@/lib/task-colors";
 import { useEffect, useRef, useState } from "react";
 import {
   Sparkles,
@@ -300,6 +301,7 @@ export default function AiPlanner({
                     <div
                       key={t.id}
                       className={`proposal-item color-${t.color}`}
+                      style={taskColorStyle(t.color)}
                     >
                       <b>{t.title}</b>
                       <span>

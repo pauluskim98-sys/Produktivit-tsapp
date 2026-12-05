@@ -247,11 +247,11 @@ export default function DayPanel({
             data-task-flag={eventFlag(e)}
             key={e.id}
             style={{
-              borderLeftColor: eventPresentation(
+              "--event-color": eventPresentation(
                 e,
                 state.connections.find((c) => c.id === e.connectionId)?.color,
               ).color,
-            }}
+            } as React.CSSProperties}
           >
             <strong>{e.title}</strong>
             <span>

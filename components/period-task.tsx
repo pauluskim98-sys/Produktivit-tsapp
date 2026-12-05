@@ -6,7 +6,7 @@ import type { Todo } from "@/lib/types";
 import { calendarTitle } from "@/lib/calendar-title";
 import CategoryIcon from "./category-icon";
 import TaskPicture from "./task-picture";
-import { taskFlag, taskPriority } from "@/lib/task-colors";
+import { taskColorStyle, taskFlag, taskPriority } from "@/lib/task-colors";
 import TaskImportanceButtons from "./task-importance-buttons";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { notePeriod } from "@/lib/note-todos";
@@ -59,7 +59,7 @@ export default function PeriodTask({
       data-task-flag={taskFlag(taskPriority(todo))}
       data-task-ids={selectionIds ? JSON.stringify(selectionIds) : undefined}
       className={`period-task-row color-${todo.color || "green"} ${compact ? "compact" : ""}`}
-      style={{ opacity: drag.isDragging ? 0.3 : 1,"--calendar-group-color":todo.calendarGroupColor } as React.CSSProperties}
+      style={{ ...taskColorStyle(todo.color), opacity: drag.isDragging ? 0.3 : 1,"--calendar-group-color":todo.calendarGroupColor } as React.CSSProperties}
     >
       {onToggle && notePeriod(todo) && <button type="button" className="calendar-note-check" aria-label={`${todo.title} abhaken`} aria-pressed={todo.done} onClick={()=>onToggle(todo)}><NoteTodoCheck done={todo.done}/></button>}
       <button

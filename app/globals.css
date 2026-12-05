@@ -2296,31 +2296,6 @@ code {
 .time-slot:hover {
   background: rgba(80, 130, 100, 0.06);
 }
-.color-green {
-  --task-bg: #deeee2;
-  --task-ink: #285e3b;
-  --task-edge: #559b6b;
-}
-.color-blue {
-  --task-bg: #dceafa;
-  --task-ink: #285685;
-  --task-edge: #5c95cc;
-}
-.color-purple {
-  --task-bg: #ebe1f7;
-  --task-ink: #65418b;
-  --task-edge: #9b74c0;
-}
-.color-orange {
-  --task-bg: #fae8d4;
-  --task-ink: #895220;
-  --task-edge: #d79b55;
-}
-.color-pink {
-  --task-bg: #f6dfe8;
-  --task-ink: #8a3e61;
-  --task-edge: #cc7b9e;
-}
 .timed-task,
 .timed-event {
   position: absolute;
@@ -3832,6 +3807,12 @@ code {
 .calendar-event {
   border-left-color: var(--event-color, var(--line));
 }
+.calendar-event[style*="--event-color"],
+.day-import[style*="--event-color"],
+.night-task.imported-night-task {
+  background: color-mix(in srgb, var(--event-color) 31%, var(--surface));
+  border-left-color: var(--event-color);
+}
 .calendar-event::before {
   content: "";
   display: inline-block;
@@ -4219,18 +4200,6 @@ code {
 }
 .entry-dot {
   background: var(--green);
-}
-.color-blue .entry-dot {
-  background: #5391c9;
-}
-.color-purple .entry-dot {
-  background: #9772c8;
-}
-.color-orange .entry-dot {
-  background: #d59e42;
-}
-.color-pink .entry-dot {
-  background: #d86e83;
 }
 .period-extend {
   border: 0;
@@ -5656,31 +5625,6 @@ button[hidden] {
   border-radius: 18px;
 }
 
-.color-red {
-  --task-bg: #f7e2df;
-  --task-ink: #874741;
-  --task-edge: #cd6863;
-}
-.color-yellow {
-  --task-bg: #f5edcd;
-  --task-ink: #766321;
-  --task-edge: #baa039;
-}
-.color-teal {
-  --task-bg: #dcf0ed;
-  --task-ink: #286762;
-  --task-edge: #409e9b;
-}
-.color-indigo {
-  --task-bg: #e5e8f7;
-  --task-ink: #47558b;
-  --task-edge: #6b78bd;
-}
-.color-slate {
-  --task-bg: #e5eaf0;
-  --task-ink: #506071;
-  --task-edge: #7b8a9c;
-}
 .color-picker {
   flex-wrap: wrap;
   gap: 7px;
@@ -5713,56 +5657,6 @@ button[hidden] {
   --tag: #304337;
   --danger: #f0a69c;
   --shadow: 0 4px 18px #00000024;
-}
-[data-theme="dark"] .color-green {
-  --task-bg: #243c31;
-  --task-ink: #d0eadb;
-  --task-edge: #70b68c;
-}
-[data-theme="dark"] .color-blue {
-  --task-bg: #23384e;
-  --task-ink: #d4e6fa;
-  --task-edge: #7daddc;
-}
-[data-theme="dark"] .color-purple {
-  --task-bg: #352e49;
-  --task-ink: #e9dbfc;
-  --task-edge: #ba9cde;
-}
-[data-theme="dark"] .color-orange {
-  --task-bg: #453326;
-  --task-ink: #ffe1c2;
-  --task-edge: #e5af72;
-}
-[data-theme="dark"] .color-pink {
-  --task-bg: #432d3b;
-  --task-ink: #f6dbe6;
-  --task-edge: #e6a3be;
-}
-[data-theme="dark"] .color-red {
-  --task-bg: #452c2d;
-  --task-ink: #ffdad6;
-  --task-edge: #ed9992;
-}
-[data-theme="dark"] .color-yellow {
-  --task-bg: #3e3922;
-  --task-ink: #f3e8b6;
-  --task-edge: #d1bd68;
-}
-[data-theme="dark"] .color-teal {
-  --task-bg: #213d3c;
-  --task-ink: #c8ede6;
-  --task-edge: #76c5bf;
-}
-[data-theme="dark"] .color-indigo {
-  --task-bg: #2e3350;
-  --task-ink: #dfe4ff;
-  --task-edge: #a0afe8;
-}
-[data-theme="dark"] .color-slate {
-  --task-bg: #303a47;
-  --task-ink: #e0e7f0;
-  --task-edge: #abbacc;
 }
 [data-theme="dark"] .timed-task,
 [data-theme="dark"] .color-swatch,
@@ -7245,7 +7139,7 @@ button[hidden] {
 .reminder-toggle small { display: block; margin-top: 3px; font-size: 10px; color: var(--secondary); }
 .compact-detail .detail-reminder-colors .detail-color-row { margin: 0; flex: 0 0 auto; }
 .compact-detail .detail-reminder-colors .color-picker {
-  display: grid; grid-template-columns: repeat(5, 27px); gap: 6px 7px; padding: 2px;
+  display: grid; grid-template-columns: repeat(8, 24px); gap: 6px; padding: 2px;
 }
 .compact-detail .detail-reminder-colors .color-picker legend {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -7267,7 +7161,7 @@ button[hidden] {
 }
 @media (max-width: 360px) {
   .compact-detail .detail-reminder-colors { gap: 8px; }
-  .compact-detail .detail-reminder-colors .color-picker { grid-template-columns: repeat(5, 24px); gap: 5px; }
+  .compact-detail .detail-reminder-colors .color-picker { grid-template-columns: repeat(6, 24px); gap: 5px; }
   .compact-detail .detail-reminder-colors .color-swatch { width: 24px; height: 24px; }
 }
 .compact-detail .visually-hidden {
@@ -7780,7 +7674,7 @@ button[hidden] {
 .task-flag-button { color:var(--flag-color); }
 .task-flag-button[aria-pressed=true] { background:color-mix(in srgb,var(--flag-color) 15%,var(--surface)); }
 .calendar-workspace [data-task-flag] { outline:1px solid var(--flag-color); outline-offset:-1px; box-shadow:0 0 5px color-mix(in srgb,var(--flag-color) 70%,transparent); }
-.calendar-workspace :is(.timed-task,.night-task,.period-task-row)[style*="--calendar-group-color"] { background:color-mix(in srgb,var(--calendar-group-color) 26%,var(--surface)); border-color:var(--calendar-group-color); }
+.calendar-workspace :is(.timed-task,.night-task,.period-task-row)[style*="--calendar-group-color"] { background:color-mix(in srgb,var(--calendar-group-color) 35%,var(--surface)); border-color:var(--calendar-group-color); }
 .calendar-workspace :is(.main-content,.timeline-scroll) { scrollbar-width:none; scrollbar-gutter:auto; }
 .calendar-workspace :is(.main-content,.timeline-scroll)::-webkit-scrollbar { display:none; }
 .compact-detail .detail-title .task-picture-editor { flex:none; margin:0; }
@@ -8807,3 +8701,36 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   color:var(--ink);background:var(--surface);display:inline-flex;
 }
 .recognized-appointment .appointment-ignore-token:hover {background:var(--green-soft);}
+
+[style*="--task-pigment"] {
+  --task-bg: color-mix(in srgb, var(--task-pigment) 37%, var(--surface));
+  --task-ink: color-mix(in srgb, var(--task-pigment) 41%, #14201b);
+  --task-edge: var(--task-pigment);
+  --task-swatch-weight: 60%;
+}
+[data-theme="dark"] [style*="--task-pigment"] {
+  --task-bg: color-mix(in srgb, var(--task-pigment) 40%, var(--surface));
+  --task-ink: color-mix(in srgb, var(--task-pigment) 23%, #f5f7fa);
+  --task-edge: color-mix(in srgb, var(--task-pigment) 82%, #fff);
+  --task-swatch-weight: 48%;
+}
+.color-picker .color-swatch[style*="--task-pigment"] {
+  background: color-mix(in srgb, var(--task-pigment) var(--task-swatch-weight), var(--surface));
+  color: var(--task-ink);
+}
+.color-picker .color-swatch[aria-pressed="true"] {
+  outline: 1px solid var(--task-ink);
+  outline-offset: 1px;
+}
+.compact-detail .detail-reminder-colors .color-swatch {
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+}
+.compact-detail .detail-reminder-colors .color-picker[data-expanded] {
+  grid-template-columns: repeat(6, 24px);
+}
+.color-picker[data-expanded] .color-swatch[aria-expanded="true"] {
+  margin-right: 1px;
+  box-shadow: inset 0 0 0 1px var(--surface);
+}

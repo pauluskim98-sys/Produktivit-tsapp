@@ -57,7 +57,7 @@ import {
   ShortcutWelcome,
   ShortcutSettings,
 } from "./shortcut-hints";
-import { eventFlag, isExamAppointment, taskColorForKey, taskPriority, type TaskColor } from "@/lib/task-colors";
+import { eventFlag, isExamAppointment, taskColorForKey, taskColorStyle, taskPriority, type TaskColor } from "@/lib/task-colors";
 import ScheduleFields from "./schedule-fields";
 import TimeInput from "./time-input";
 import TodoistSettings from "./todoist-settings";
@@ -266,6 +266,7 @@ function TaskCard({
     <article
       ref={setNodeRef}
       style={{
+        ...taskColorStyle(todo.color),
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.25 : 1,
@@ -3095,6 +3096,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                 <div
                   key={todo.id}
                   className={`drag-group-item color-${todo.color || "green"}`}
+                  style={taskColorStyle(todo.color)}
                 >
                   <CategoryIcon id={todo.tags.find((tag)=>tag.startsWith("c:"))?.slice(2) || "todo"} size={14} /><span>{todo.title}</span>
                 </div>
@@ -4798,6 +4800,7 @@ function Detail({
               </button>
               <div className="detail-color-row">
                 <ColorPicker
+                  expandable
                   value={draft.color}
                   onChange={(color) => update({ color })}
                 />

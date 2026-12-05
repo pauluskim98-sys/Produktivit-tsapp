@@ -17,7 +17,7 @@ import { Check, GripVertical } from "lucide-react";
 import { moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
 import type { Todo, CalendarEvent } from "@/lib/types";
 import { zoneOccurs, type CalendarZone } from "@/lib/calendar-zones";
-import { eventFlag, taskFlag, taskPriority } from "@/lib/task-colors";
+import { eventFlag, taskColorStyle, taskFlag, taskPriority } from "@/lib/task-colors";
 import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
 import { dateKey, addDays } from "@/lib/dates";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
@@ -206,7 +206,7 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
     style={{top:gridMinute(shownStart)*scale,height:Math.max(14,(shownEnd-shownStart)*scale),
       left:`calc(${lane/lanes*100}% + 2px)`,width:`calc(${100/lanes}% - 5px)`,
       transform:transform?`translate(${transform.x}px,${transform.y}px)`:undefined,
-      zIndex:transform?18:undefined,borderLeftColor:color,backgroundColor:`color-mix(in srgb,${color} 16%,var(--surface))`}}>
+      zIndex:transform?18:undefined,borderLeftColor:color,backgroundColor:`color-mix(in srgb,${color} 33%,var(--surface))`}}>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
       title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
@@ -466,6 +466,7 @@ function TimedTask({
       className={`timed-task ${selected === todo.id ? "is-selected" : ""} color-${todo.color || "green"} ${todo.done ? "is-done" : ""} ${preview ? "is-resizing" : ""} ${saving ? "is-saving" : ""}`}
       data-task-flag={taskFlag(taskPriority(todo))}
       style={{
+        ...taskColorStyle(todo.color),
         top: gridMinute(displayedStart) * scale,
         height: Math.max(8, (displayedEnd - displayedStart) * scale),
         left: `calc(${(lane / lanes) * 100}% + 2px + ${Math.min(0, extension)}px)`,
@@ -676,7 +677,7 @@ function TimeColumn({
               data-calendar-task={t.id}
               className={`night-task color-${t.color || "green"}`}
               data-task-flag={taskFlag(taskPriority(t))}
-              style={{"--calendar-group-color":t.calendarGroupColor} as React.CSSProperties}
+              style={{...taskColorStyle(t.color),"--calendar-group-color":t.calendarGroupColor} as React.CSSProperties}
               onClick={() => onOpen(t.id)}
               title={`${t.time} · ${t.title}`}
             >
@@ -694,7 +695,8 @@ function TimeColumn({
           )
           .map((e) => (
             <button
-              className="night-task"
+              className="night-task imported-night-task"
+              style={{"--event-color":eventPresentation(e,colors[e.connectionId]).color} as React.CSSProperties}
               key={e.id}
               data-calendar-event={e.id}
               data-task-flag={eventFlag(e)}
