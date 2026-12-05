@@ -3810,7 +3810,7 @@ code {
 .calendar-event[style*="--event-color"],
 .day-import[style*="--event-color"],
 .night-task.imported-night-task {
-  background: color-mix(in srgb, var(--event-color) 31%, var(--surface));
+  background: color-mix(in srgb, var(--event-color) 27%, var(--surface));
   border-left-color: var(--event-color);
 }
 .calendar-event::before {
@@ -7674,7 +7674,7 @@ button[hidden] {
 .task-flag-button { color:var(--flag-color); }
 .task-flag-button[aria-pressed=true] { background:color-mix(in srgb,var(--flag-color) 15%,var(--surface)); }
 .calendar-workspace [data-task-flag] { outline:1px solid var(--flag-color); outline-offset:-1px; box-shadow:0 0 5px color-mix(in srgb,var(--flag-color) 70%,transparent); }
-.calendar-workspace :is(.timed-task,.night-task,.period-task-row)[style*="--calendar-group-color"] { background:color-mix(in srgb,var(--calendar-group-color) 35%,var(--surface)); border-color:var(--calendar-group-color); }
+.calendar-workspace :is(.timed-task,.night-task,.period-task-row)[style*="--calendar-group-color"] { background:color-mix(in srgb,var(--calendar-group-color) 30%,var(--surface)); border-color:var(--calendar-group-color); }
 .calendar-workspace :is(.main-content,.timeline-scroll) { scrollbar-width:none; scrollbar-gutter:auto; }
 .calendar-workspace :is(.main-content,.timeline-scroll)::-webkit-scrollbar { display:none; }
 .compact-detail .detail-title .task-picture-editor { flex:none; margin:0; }
@@ -8336,13 +8336,15 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   accent-color:var(--green);
 }
 :root[data-theme="dark"] {
-  --bg:color-mix(in srgb,var(--green) 6%,#141918);
-  --surface:color-mix(in srgb,var(--green) 7%,#1a201e);
-  --surface-soft:color-mix(in srgb,var(--green) 11%,#202723);
+  --bg:#14171c;
+  --surface:#1d2128;
+  --surface-soft:#252b33;
   --ink:#edf2ef;
   --secondary:color-mix(in srgb,var(--green) 23%,#c8d0cc);
   --muted:color-mix(in srgb,var(--green) 24%,#9ea9a3);
-  --line:color-mix(in srgb,var(--green) 20%,#2b342e);
+  --line:#343c46;
+  --panel-surface:#232830;
+  --panel-edge:#3b444f;
 }
 .planner-toolbar,.calendar-search-popover,.calendar-bottom-notes,.app-shell .modal {
   background-color:var(--panel-surface);
@@ -8468,11 +8470,11 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   background:color-mix(in srgb,currentColor 12%,transparent);
 }
 .journal-mood-face[aria-pressed="true"] {border-color:currentColor;}
-.journal-section-field textarea {
+.journal-section-field .rich-note-field {
   field-sizing:content;width:100%;min-width:0;min-height:30px;padding:3px 5px;resize:none;
   border:0;border-radius:0;outline-offset:0;background:transparent;color:inherit;font:inherit;line-height:1.5;
 }
-.journal-writing :is(.journal-mood-row,.journal-section-line) textarea {
+.journal-writing .journal-mood-row textarea {
   display:block;width:100%;min-width:0;min-height:var(--journal-rule-step);field-sizing:content;
   padding:0 4px;resize:none;border:0;border-radius:0;background:transparent;color:inherit;
   font:inherit;line-height:var(--journal-rule-step);outline:none;
@@ -8500,7 +8502,7 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .journal-section-field strong {display:block;font-weight:740;}
 .journal-section-field[data-written="false"]:not(:focus-within) strong {color:var(--muted);opacity:.28;}
 .journal-section-field[data-written="false"]:hover strong {opacity:1;}
-.journal-section-field[data-written="false"]:not(:hover,:focus-within) textarea::placeholder {color:transparent;}
+.journal-section-field[data-written="false"]:not(:hover,:focus-within) .rich-note-field:empty::before {color:transparent;}
 .journal-add-section {
   display:grid;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:5px;
   background:transparent;color:var(--muted);cursor:pointer;
@@ -8703,15 +8705,15 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .recognized-appointment .appointment-ignore-token:hover {background:var(--green-soft);}
 
 [style*="--task-pigment"] {
-  --task-bg: color-mix(in srgb, var(--task-pigment) 37%, var(--surface));
+  --task-bg: color-mix(in srgb, var(--task-pigment) 32%, var(--surface));
   --task-ink: color-mix(in srgb, var(--task-pigment) 41%, #14201b);
   --task-edge: var(--task-pigment);
   --task-swatch-weight: 60%;
 }
 [data-theme="dark"] [style*="--task-pigment"] {
-  --task-bg: color-mix(in srgb, var(--task-pigment) 40%, var(--surface));
+  --task-bg: color-mix(in srgb, var(--task-pigment) 30%, var(--surface));
   --task-ink: color-mix(in srgb, var(--task-pigment) 23%, #f5f7fa);
-  --task-edge: color-mix(in srgb, var(--task-pigment) 82%, #fff);
+  --task-edge: color-mix(in srgb, var(--task-pigment) 75%, #fff);
   --task-swatch-weight: 48%;
 }
 .color-picker .color-swatch[style*="--task-pigment"] {
@@ -8734,3 +8736,9 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   margin-right: 1px;
   box-shadow: inset 0 0 0 1px var(--surface);
 }
+
+.color-picker[data-expanded] .color-swatch {position:relative;}
+.color-picker .color-family-back {position:absolute;left:-4px;top:-3px;background:var(--surface);border-radius:50%;}
+:root[data-theme="dark"] {color-scheme:dark;}
+[data-theme="dark"] .timeline-day-head {background:var(--surface-soft);}
+[data-theme="dark"] .timeline-day-head.is-today {background:color-mix(in srgb,var(--green) 13%,var(--surface));}

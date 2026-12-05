@@ -1,4 +1,5 @@
 "use client";
+import { defaultNotePreferences } from "@/lib/note-todos";
 import { useAutosaveText } from "./use-autosave-text";
 import PlannerNotepad, { withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
 import NoteHeading from "./note-heading";
@@ -319,6 +320,7 @@ export default function DayPanel({
             <div className="period-notes-column">
               <NoteHeading label={noteLabel} />
               <PlannerNotepad
+                preferences={defaultNotePreferences}
                 onStep={onNoteStep}
                 noteDate={noteKey}
                 selectionKey={registerSelection?noteKey:""}

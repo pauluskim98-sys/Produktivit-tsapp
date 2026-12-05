@@ -6,6 +6,7 @@ import {
   TASK_COLORS,
   TASK_COLOR_FAMILIES,
   taskColorFamily,
+  taskColorNumber,
   taskColorShortcut,
   taskColorStyle,
   taskColorVariants,
@@ -33,6 +34,7 @@ export default function ColorPicker({
       {colors.map(color => {
         const shortcut = taskColorShortcut(color);
         const description = TASK_COLORS[color];
+        const number = taskColorNumber(color);
         const toggle = expandable && !color.includes("-");
         return (
           <button
@@ -54,8 +56,8 @@ export default function ColorPicker({
               if (toggle) setOpened(taskColorFamily(color));
             }}
           >
-            {family === color ? <ChevronLeft size={15} aria-hidden="true"/> :
-              shortcut && <span className="color-swatch-number" aria-hidden="true">{shortcut}</span>}
+            <span className="color-swatch-number" aria-hidden="true">{number}</span>
+            {family === color && <ChevronLeft className="color-family-back" size={10} aria-hidden="true"/>}
           </button>
         );
       })}

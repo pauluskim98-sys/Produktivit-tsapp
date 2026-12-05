@@ -63,6 +63,12 @@ export function taskFlag(priority: string) {
   return priority === "high" ? "red" : priority === "medium" ? "yellow" : undefined;
 }
 
+export function taskColorNumber(color: TaskColor): string {
+  const family=taskColorFamily(color);
+  const number=TASK_COLOR_FAMILIES.indexOf(family)+1;
+  return color===family ? String(number) : number+"."+taskColorVariants(family).indexOf(color);
+}
+
 export function taskColorShortcut(color: TaskColor): string | undefined {
   const index = TASK_COLOR_FAMILIES.findIndex(family => family === color);
   return index < 0 || index > 9 ? undefined : String((index + 1) % 10);

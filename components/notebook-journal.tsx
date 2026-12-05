@@ -7,10 +7,12 @@ import { addDays, dateKey, journalDayHeading, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import type { NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { legacyNoteTodoId, readNoteLines, withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
+import PlannerNotepad, { legacyNoteTodoId, readNoteLines, serializeNoteLines, withoutNotebookLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { useAutosaveText } from "./use-autosave-text";
 import ColorSwatches from "./color-swatches";
 import { builtInJournalStickers, decisionSticker, learningsSticker, journalFieldKey, journalFreeLineKey, journalFieldsFor, journalFutureFieldsFor, journalHeftKey, journalLayoutKey, journalMoodKey, journalPageKey, journalPageSections, journalPlacedKey, journalSectionCatalog, journalStickerKey, readJournalLayout, readJournalMoodEntry, readPlacedStickers, type JournalField, type JournalSectionSticker } from "@/lib/journal-layout";
+import RichNoteLine, { type NoteRun } from "./rich-note-line";
+import { validNoteRuns } from "@/lib/note-format";
 import NotebookMoodPicker, { journalMoodFace } from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
@@ -220,22 +222,34 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
   </div>;
 }
 
-function JournalFieldEditor({field,value,noteKey,onSave}:{
-  field:JournalField;value:string;noteKey:string;onSave:(key:string,value:string)=>Promise<void>;
-}) {
-  const {text,setText,flush,error}=useAutosaveText(value,text=>onSave(noteKey,text),`lifemap-${noteKey}-draft`);
-  const decision=field.id===decisionSticker.id;
-  return <label className="journal-section-field" data-section-id={field.id} data-written={!!text.trim()}>
-    <strong>{field.title}</strong>
-    <textarea rows={1} aria-label={field.title} placeholder={decision?"Was entscheide ich? Welche Optionen habe ich? Warum entscheide ich mich so?":undefined}
-      value={text} maxLength={10000} onChange={event=>setText(event.target.value)} onBlur={()=>void flush()}/>
-    {error && <span role="alert">{error}</span>}
-  </label>;
+function journalFieldContent(value:string) {
+  const rows=readNoteLines(value);
+  return {text:rows.map(row=>row.text).join("\n"),runs:rows.length===1 ? rows[0].runs : undefined};
 }
 
-function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSelection}:{
+function journalFieldValue(text:string,runs:NoteRun[]) {
+  const format=validNoteRuns(runs,text);
+  return format ? serializeNoteLines([{text,box:false,runs:format}]) : text;
+}
+
+function JournalFieldEditor({field,value,noteKey,onSave,preferences}:{
+  field:JournalField;value:string;noteKey:string;onSave:(key:string,value:string)=>Promise<void>;preferences:NotePreferences;
+}) {
+  const {text,setText,flush,error}=useAutosaveText(value,text=>onSave(noteKey,text),`lifemap-${noteKey}-draft`);
+  const content=journalFieldContent(text);
+  const decision=field.id===decisionSticker.id;
+  return <div className="journal-section-field" data-section-id={field.id} data-written={!!content.text.trim()}>
+    <strong>{field.title}</strong>
+    <RichNoteLine {...content} label={field.title} preferences={preferences}
+      placeholder={decision?"Was entscheide ich? Welche Optionen habe ich? Warum entscheide ich mich so?":""}
+      maxLength={10000} onChange={(value,runs)=>setText(journalFieldValue(value,runs))} onBlur={flush}/>
+    {error && <span role="alert">{error}</span>}
+  </div>;
+}
+
+function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSelection,preferences}:{
   field:JournalField;date:string;notes:Record<string,string>;onSave:(key:string,value:string)=>Promise<void>;onRemove:()=>void;lessons:string[];
-  registerSelection?:RegisterNotebookSelection;
+  registerSelection?:RegisterNotebookSelection;preferences:NotePreferences;
 }) {
   const sectionKey=journalFieldKey(date,field.id);
   const freeKey=journalFreeLineKey(date,field.id);
@@ -255,11 +269,13 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSe
   const [chosen,setChosen]=useState(false);
   const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
   const [prefixWidth,setPrefixWidth]=useState(0);
-  const editor=useRef<HTMLTextAreaElement>(null);
+  const editor=useRef<HTMLDivElement>(null);
+  const focusEditor=()=>editor.current?.querySelector<HTMLElement>(".rich-note-field")?.focus({preventScroll:true});
+  const content=journalFieldContent(section.text);
   const prefix=useRef<HTMLButtonElement>(null);
   const menuRef=useRef<HTMLDivElement>(null);
-  const closeMenu=()=>{setMenu(null);editor.current?.focus({preventScroll:true});};
-  const assigned=chosen || !!section.text || !!lessons.length;
+  const closeMenu=()=>{setMenu(null);focusEditor();};
+  const assigned=chosen || !!content.text || !!lessons.length;
   useLayoutEffect(()=>{
     const element=menuRef.current;
     if(!menu || !element)return;
@@ -287,17 +303,17 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSe
     data-assigned={assigned}
     onContextMenu={event=>{
       if(event.currentTarget.classList.contains("group-selected"))return;
-      if(editor.current && editor.current.selectionStart!==editor.current.selectionEnd)return;
       event.preventDefault();event.stopPropagation();
       const rect=event.currentTarget.getBoundingClientRect();
       setMenu({x:event.clientX || rect.left,y:event.clientY || rect.bottom});
     }}>
     <button ref={prefix} className="journal-section-prefix" type="button"
-      title={field.title} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.focus()}>{field.title.replace(/[:\s]+$/,"")}:</button>
-    <textarea ref={editor} rows={1} maxLength={10000} aria-label={field.title}
-      style={{textIndent:assigned?`${prefixWidth}px`:undefined}}
-      value={section.text} onFocus={()=>setChosen(true)} onChange={event=>section.setText(event.target.value)}
-      onBlur={()=>{void section.flush();setChosen(false);}}/>
+      title={field.title} onMouseDown={event=>event.preventDefault()} onClick={focusEditor}>{field.title.replace(/[:\s]+$/,"")}:</button>
+    <div ref={editor} style={{textIndent:assigned?`${prefixWidth}px`:undefined}}>
+      <RichNoteLine {...content} label={field.title} preferences={preferences} placeholder="" maxLength={10000}
+        onFocus={()=>setChosen(true)} onChange={(value,runs)=>section.setText(journalFieldValue(value,runs))}
+        onBlur={()=>{void section.flush();setChosen(false);}}/>
+    </div>
     {menu && createPortal(<div ref={menuRef} className="journal-section-menu" onClick={event=>event.stopPropagation()}
       onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(null);}}
       onKeyDown={event=>{
@@ -485,7 +501,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
     const date=key.match(/\d{4}-\d{2}-\d{2}$/)?.[0];
     const text=key.startsWith("journal:")
       ? readNoteLines(content).flatMap(line=>[line.heading,line.text]).filter(Boolean).join(" ").trim()
-      : key.startsWith("journal-mood:") && date ? describeJournalMood(readJournalMoodEntry(date,content) ?? {date,score:null,reason:""}).trim() : content.trim();
+      : key.startsWith("journal-mood:") && date ? describeJournalMood(readJournalMoodEntry(date,content) ?? {date,score:null,reason:""}).trim() : journalFieldContent(content).text.trim();
     return text?[{key,date,text}]:[];
   }),[notes]);
   const search=query.trim().toLocaleLowerCase("de");
@@ -497,7 +513,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   const choose=(next:string)=>{onDate(next);setSection("page");setPreview(null);setQuery("");setLayoutDraft(null);setOpenHeft(null);closeInlineMenu();};
   const report=(err:Error)=>setError(err.message);
   const focusField=(id:string)=>window.setTimeout(()=>{
-    journal.current?.querySelector<HTMLTextAreaElement>(`[data-section-id="${id}"] textarea`)?.focus();
+    journal.current?.querySelector<HTMLElement>(`[data-section-id="${id}"] .rich-note-field`)?.focus();
   },80);
   async function placeSticker(sticker:JournalSectionSticker) {
     choose(date);
@@ -716,11 +732,12 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
             : activeHeft ? <section className="journal-heft" style={{"--sticker-color":activeHeft.color} as React.CSSProperties}>
               <h3>{activeHeft.title}</h3>
               <JournalFieldEditor key={activeHeft.id} field={activeHeft} noteKey={journalHeftKey(activeHeft.id)}
-                value={notes[journalHeftKey(activeHeft.id)]||""} onSave={onSave}/>
+                value={notes[journalHeftKey(activeHeft.id)]||""} onSave={onSave} preferences={preferences}/>
               {pages.filter(page=>page.date && page.key===journalFieldKey(page.date,activeHeft.id))
                 .sort((a,b)=>b.date!.localeCompare(a.date!)).map(page=><article key={page.key}>
                   <button type="button" onClick={()=>{choose(page.date!);focusField(activeHeft.id);}}>{dateLabel(page.date!)}</button>
-                  <p>{notes[page.key]}</p>
+                  <JournalFieldEditor field={activeHeft} noteKey={page.key}
+                    value={notes[page.key]||""} onSave={onSave} preferences={preferences}/>
                 </article>)}
               {activeHeft.id===learningsSticker.id && lessons.map((lesson,index)=><article key={`${lesson.date}:${index}`}>
                 <button type="button" onClick={()=>{choose(lesson.date);focusField(activeHeft.id);}}>{dateLabel(lesson.date)}</button>
@@ -732,8 +749,8 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
               <h3>{dateLabel(summary.start)} – {dateLabel(summary.end)}</h3>
               {summary.days.map(day=>{
                 const dayFields=journalPageSections(notes,day,sectionStickers).flatMap(field=>[
-                  {id:field.id,title:field.title,text:notes[journalFieldKey(day,field.id)]},
-                  {id:`${field.id}:free`,title:"",text:notes[journalFieldKey(day,field.id)]?undefined:notes[journalFreeLineKey(day,field.id)]},
+                  {id:field.id,title:field.title,text:journalFieldContent(notes[journalFieldKey(day,field.id)]||"").text},
+                  {id:`${field.id}:free`,title:"",text:notes[journalFieldKey(day,field.id)]?undefined:journalFieldContent(notes[journalFreeLineKey(day,field.id)]||"").text},
                 ]).filter(field=>field.text?.trim());
                 const page=pages.find(entry=>entry.key===journalPageKey(day));
                 const dayLessons=lessons.filter(lesson=>lesson.date===day);
@@ -763,7 +780,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
                 {dateControls}
               </>}
               mood={<JournalMoodRow date={date} registerSelection={registerSelection} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
-              sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave} registerSelection={registerSelection}
+              sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave} registerSelection={registerSelection} preferences={preferences}
                 onRemove={()=>void hideSection(field.id)}
                 lessons={field.id===learningsSticker.id ? lessons.filter(lesson=>lesson.date===date).map(lesson=>lesson.text) : []}/>)}
               save={text=>onSave(journalPageKey(date),text)}/>

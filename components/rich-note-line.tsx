@@ -50,9 +50,9 @@ function renderRuns(root:HTMLElement,runs:NoteRun[]) {
   }
   root.replaceChildren(fragment);
 }
-export default function RichNoteLine({text,runs,label,preferences,onChange,onBlur,onFiles,autoFocus=false,compact=false,placeholder="Notiz schreiben …",onCaret,onKeyDown,maxLength,onMakeTodos}:{
+export default function RichNoteLine({text,runs,label,preferences,onChange,onBlur,onFocus,onFiles,autoFocus=false,compact=false,placeholder="Notiz schreiben …",onCaret,onKeyDown,maxLength,onMakeTodos}:{
   text:string;runs?:NoteRun[];label:string;preferences:NotePreferences;
-  onChange:(text:string,runs:NoteRun[])=>void;onBlur:()=>unknown;onFiles:(files:File[])=>void;
+  onChange:(text:string,runs:NoteRun[])=>void;onBlur:()=>unknown;onFocus?:()=>void;onFiles?:(files:File[])=>void;
   autoFocus?:boolean;compact?:boolean;placeholder?:string;maxLength?:number;
   onMakeTodos?:(start:number,end:number)=>void;
   onCaret?:(position:number)=>void;
@@ -151,7 +151,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   return <div className="rich-note-line">
     <div ref={field} className="rich-note-field" role="textbox" aria-label={label} aria-multiline="true" contentEditable suppressContentEditableWarning
       data-placeholder={placeholder} style={{fontFamily:noteFontCss[preferences.font],fontSize:compact?Math.max(11,preferences.size-3):preferences.size}}
-      onInput={sync} onBlur={onBlur} onPointerUp={()=>{onCaret?.(offsets()[0]);captureSelection();}} onKeyUp={()=>{onCaret?.(offsets()[0]);captureSelection();}}
+      onInput={sync} onBlur={onBlur} onFocus={onFocus} onPointerUp={()=>{onCaret?.(offsets()[0]);captureSelection();}} onKeyUp={()=>{onCaret?.(offsets()[0]);captureSelection();}}
       onKeyDown={event=>onKeyDown?.(event,...offsets())}
       onContextMenu={(event)=>{
         if(!captureSelection())return;
@@ -159,7 +159,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
       }}
       onPaste={(event)=>{
         event.preventDefault();
-        if(event.clipboardData.files.length){onFiles(Array.from(event.clipboardData.files));return;}
+        if(event.clipboardData.files.length){onFiles?.(Array.from(event.clipboardData.files));return;}
         document.execCommand("insertText",false,event.clipboardData.getData("text/plain"));
       }}
     />
