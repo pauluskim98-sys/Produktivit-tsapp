@@ -599,7 +599,8 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     }}
     onPointerCancel={()=>{textDrag.current=null;clearTextSelection();}}
     onKeyDownCapture={event=>{
-      if(!textSelection.current || event.nativeEvent.isComposing)return;
+      if(!textSelection.current || event.nativeEvent.isComposing ||
+        (event.target as Element).closest(".note-selection-toolbar,.color-popup"))return;
       if(event.key==="Escape" || (event.key.startsWith("Arrow") && !event.shiftKey)){
         const {start,end,from,to}=textSelection.current;
         const before=event.key==="ArrowLeft" || event.key==="ArrowUp";

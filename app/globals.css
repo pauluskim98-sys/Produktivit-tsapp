@@ -8705,7 +8705,7 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .calendar-bottom-notes .notebook-text-row[data-notebook-todo] > .note-line {
   min-height:22px;gap:3px;align-items:start;border-radius:5px;
 }
-.calendar-bottom-notes .notebook-text-row[data-notebook-todo] .rich-note-field {
+.calendar-bottom-notes .notebook-column .notebook-text-row .rich-note-field {
   min-height:22px;line-height:1.42;padding:2px 4px;
 }
 .calendar-bottom-notes .notebook-text-row[data-notebook-todo] input[type="checkbox"] {
