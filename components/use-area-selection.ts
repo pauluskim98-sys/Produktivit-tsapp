@@ -87,6 +87,11 @@ export function useAreaSelection(
         suppressClick.current=false;
         textDrag.current=null;
         const target = e.target as HTMLElement;
+        const noteText=target.closest(".planner-notepad :is(textarea,[contenteditable=true])");
+        if(!enabled && e.button===0 && noteText){
+          if(ids.length)onSelection([]);
+          return;
+        }
         if(!enabled && e.button===0 && target.closest("textarea,[contenteditable=true]")) {
           const first=target.closest<HTMLElement>(selectable);
           const scope=target.closest<HTMLElement>(".journal-mood-points,.notebook-column,.journal-writing");
@@ -186,6 +191,7 @@ export function useAreaSelection(
           return;
         }
         const task=(e.target as Element).closest<HTMLElement>(selectable);
+        if(!enabled && (e.target as Element).closest(".planner-notepad :is(textarea,[contenteditable=true])"))return;
         if (
           (e.target as Element).closest(".selection-toolbar,.life-tabs,.calendar-quick-filters,.note-splitter") ||
           (!task && (e.target as Element).closest(".planner-toolbar") &&

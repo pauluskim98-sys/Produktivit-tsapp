@@ -10,10 +10,11 @@ import { ChevronLeft, ChevronRight, Paperclip } from "lucide-react";
 import type { Todo } from "@/lib/types";
 import PeriodTask from "./period-task";
 import RichNoteLine, { type NoteRun, type TodoFlag } from "./rich-note-line";
-import type { NotePreferences } from "@/lib/note-todos";
+import { noteFontCss, type NoteFont, type NotePreferences } from "@/lib/note-todos";
 import { parkedNoteTag } from "@/lib/planner-day";
 import { record } from "@/lib/client-history";
 import { NoteTodoCheck } from "./note-todo-board";
+import { focusNotebookText, notebookTextPoint, notebookTextRange, type NotebookTextRange } from "./notebook-text-range";
 type Line = { text:string; box:boolean; flag?:TodoFlag; plain?:boolean; done?:boolean; size?:number; bold?:boolean; italic?:boolean; color?:string; taskId?:string; picture?:NotePicture; heading?:string; height?:number; resizable?:boolean; columnHeading?:boolean; lesson?:NotebookLesson; mood?:NotebookMood; runs?:NoteRun[] };
 const prefix="lifemap-lines:v1\n";
 const blank=(text="",box=false):Line=>({text,box});
@@ -115,6 +116,26 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   const [todoWidth,setTodoWidth]=useState(57);
   const widthRef=useRef(57);
   const split=useRef<HTMLDivElement>(null);
+  const textSelection=useRef<NotebookTextRange|null>(null);
+  const textDrag=useRef<{pointer:number;anchor:NonNullable<ReturnType<typeof notebookTextPoint>>}|null>(null);
+  const [selectedBlanks,setSelectedBlanks]=useState<number[]>([]);
+  function clearTextSelection(){
+    if(!textSelection.current)return;
+    textSelection.current=null;
+    CSS.highlights?.delete("notebook-text");
+    setSelectedBlanks([]);
+  }
+  useEffect(()=>{
+    const clearOutside=(event:PointerEvent)=>{
+      if(!(event.target instanceof Element) || event.target.closest(".note-selection-toolbar,.color-popup"))return;
+      if(!split.current?.contains(event.target))clearTextSelection();
+    };
+    document.addEventListener("pointerdown",clearOutside,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",clearOutside,true);
+      if(textSelection.current)CSS.highlights?.delete("notebook-text");
+    };
+  },[]);
   const resize=useRef<{pointer:number;x:number;width:number}|null>(null);
   useEffect(()=>{
     if(!todoPanel)return;
@@ -239,11 +260,14 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
   function insert(i:number, before:string, after:string) { commit([...lines.slice(0,i),{...lines[i],text:before},blank(after,lines[i].box),...lines.slice(i+1)]); requestAnimationFrame(()=>{fields.current[i+1]?.focus();fields.current[i+1]?.setSelectionRange(0,0);}); }
-  function focusLine(index:number,atEnd=false) {
+  function focusLine(index:number,atEnd=false,offset?:number) {
     requestAnimationFrame(()=>{
       const field=split.current?.querySelector<HTMLElement>(
         `[data-notebook-row-index="${index}"] :is(.rich-note-field,textarea)`,
       );
+      if(field && offset!==undefined && !(field instanceof HTMLTextAreaElement)){
+        focusNotebookText(field,offset);return;
+      }
       field?.focus();
       if(field instanceof HTMLTextAreaElement){
         const position=atEnd?field.value.length:0;
@@ -256,6 +280,69 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         selection?.removeAllRanges();selection?.addRange(caret);
       }
     });
+  }
+  function editableRange(selection:NotebookTextRange){
+    return new Set(Array.from(split.current?.querySelectorAll<HTMLElement>("[data-notebook-row-index] .rich-note-field") ?? [])
+      .filter(field=>selection.range.intersectsNode(field))
+      .map(field=>Number(field.closest<HTMLElement>("[data-notebook-row-index]")?.dataset.notebookRowIndex)));
+  }
+  function noteRuns(line:Line) {
+    return line.runs ?? [{text:line.text,size:line.size,bold:line.bold,italic:line.italic,color:line.color}];
+  }
+  function showTextSelection(selection:NotebookTextRange,applyNative=false){
+    textSelection.current=selection;
+    const rows=editableRange(selection);
+    CSS.highlights?.set("notebook-text",new Highlight(selection.range));
+    setSelectedBlanks([...rows].filter(index=>!lines[index].text));
+    if(applyNative)requestAnimationFrame(()=>{
+      if(textSelection.current!==selection || !selection.start.field.isConnected)return;
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(selection.range);
+    });
+  }
+  function replaceTextSelection(text:string){
+    const selection=textSelection.current;
+    if(!selection)return;
+    const {start,end,from,to}=selection;
+    const first=lines[start.row],last=lines[end.row];
+    const before=sliceNoteRuns(noteRuns(first),0,from);
+    const after=sliceNoteRuns(noteRuns(last),to,last.text.length);
+    const chunks=text.split(/\r?\n/);
+    const template=first.text.length && from>0 || first.heading ? first : last;
+    const replacement=chunks.map((chunk,index)=>{
+      const current=index===0?template:blank("",template.box);
+      const runs=[...(index===0?before:[]),...(chunk?[{text:chunk}]:[]),...(index===chunks.length-1?after:[])];
+      return {...current,text:runs.map(run=>run.text).join(""),runs,done:false};
+    });
+    const selected=editableRange(selection);
+    commit(lines.flatMap((line,index)=>index===start.row ? replacement : selected.has(index)?[]:[line]));
+    clearTextSelection();
+    window.getSelection()?.removeAllRanges();
+    focusLine(start.row+replacement.length-1,false,(chunks.length===1 ? from : 0)+(chunks.at(-1)?.length ?? 0));
+  }
+  function formatTextSelection(command:string,value?:string,size?:number){
+    const selection=textSelection.current;
+    if(!selection)return;
+    const rows=editableRange(selection);
+    const font=(Object.keys(noteFontCss) as NoteFont[]).find(key=>noteFontCss[key]===value);
+    const toggle=command==="bold" || command==="italic" || command==="underline" ? command : null;
+    const isSet=Boolean(toggle && sliceNoteRuns(noteRuns(lines[selection.start.row]),selection.from,selection.from+1)[0]?.[toggle]);
+    const style=toggle?{[toggle]:!isSet}:size?{size}:font?{font}:command==="foreColor"?{color:value}:null;
+    if(!style)return;
+    commit(lines.map((line,index)=>{
+      if(!rows.has(index))return line;
+      const from=index===selection.start.row?selection.from:0;
+      const to=index===selection.end.row?selection.to:line.text.length;
+      const runs=noteRuns(line);
+      return {...line,runs:[...sliceNoteRuns(runs,0,from),...sliceNoteRuns(runs,from,to).map(run=>({...run,...style})),
+        ...sliceNoteRuns(runs,to,line.text.length)]};
+    }));
+    clearTextSelection();
+    window.getSelection()?.removeAllRanges();
+  }
+  function clipboardText(selection:NotebookTextRange) {
+    return [...editableRange(selection)].map(index=>lines[index].text.slice(
+      index===selection.start.row?selection.from:0,index===selection.end.row?selection.to:undefined)).join("\n");
   }
   function removeBox(index:number){
     patch(index,withoutChecklistBox(lines[index]));
@@ -382,7 +469,13 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
                 ...(end<line.text.length?[fragment(end,line.text.length)]:[]));
               commit(next);
             } : undefined}
-            todoFlag={line.flag} onTodoFlag={line.box ? flag=>patch(i,{flag:line.flag===flag?undefined:flag}) : undefined}
+            todoFlag={line.flag} onFormatTextRange={formatTextSelection}
+            canFlagTextRange={()=>!textSelection.current || [...editableRange(textSelection.current)].every(index=>lines[index].box || !lines[index].text)}
+            onTodoFlag={line.box ? flag=>{
+              if(!textSelection.current){patch(i,{flag:line.flag===flag?undefined:flag});return;}
+              const rows=editableRange(textSelection.current);
+              commit(lines.map((item,index)=>item.box && rows.has(index)?{...item,flag}:item));
+            } : undefined}
             onChange={(text,runs)=>patch(i,{text,runs})} onBlur={onBlur} onFiles={(files)=>void upload(files)}
             onKeyDown={(event,start,end)=>{handleChecklistKey(event,i,start,end);}}/>;
           if(!line.box)return content;
@@ -433,6 +526,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     const selectableLine=selectionKey && !line.taskId && (!todoMode || !line.done) &&
       (line.text || line.picture || line.heading || (line.plain && !line.box));
     return <div className="notebook-text-row" key={index} style={{minHeight:line.height}}
+      data-text-selected-empty={selectedBlanks.includes(index) || undefined}
       data-notebook-row-index={index} data-row-selected={selectedRow===index || undefined}
       data-row-target={rowTarget===index || undefined} data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined}
       data-task-id={selectableLine ? legacyNoteTodoId(selectionKey,index) : undefined} onContextMenuCapture={event=>{
@@ -474,7 +568,68 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       </div>}
     </div>;
   };
-  return <div className={`planner-notepad ${compact?"compact-notepad":""}`} onPasteCapture={event=>{
+  return <div className={`planner-notepad ${compact?"compact-notepad":""}`}
+    onPointerDownCapture={event=>{
+      if((event.target as Element).closest(".note-selection-toolbar,.color-popup"))return;
+      if(event.button!==0)return;
+      clearTextSelection();
+      textDrag.current=null;
+      if(event.pointerType!=="mouse" || event.currentTarget.closest(".area-selection-mode"))return;
+      const anchor=notebookTextPoint(event.target,event.clientX,event.clientY);
+      if(anchor && event.currentTarget.contains(anchor.field))textDrag.current={pointer:event.pointerId,anchor};
+    }}
+    onPointerMove={event=>{
+      const drag=textDrag.current;
+      if(!drag || drag.pointer!==event.pointerId || !event.buttons)return;
+      const focus=notebookTextPoint(document.elementFromPoint(event.clientX,event.clientY),event.clientX,event.clientY);
+      if(!focus || !event.currentTarget.contains(focus.field))return;
+      const next=notebookTextRange(drag.anchor,focus);
+      if(next)showTextSelection(next);
+      else clearTextSelection();
+    }}
+    onPointerUpCapture={event=>{
+      const drag=textDrag.current;
+      if(drag?.pointer!==event.pointerId)return;
+      textDrag.current=null;
+      const focus=notebookTextPoint(document.elementFromPoint(event.clientX,event.clientY),event.clientX,event.clientY);
+      const selection=focus && event.currentTarget.contains(focus.field)?notebookTextRange(drag.anchor,focus):textSelection.current;
+      if(!selection){clearTextSelection();return;}
+      event.preventDefault();
+      showTextSelection(selection,true);
+    }}
+    onPointerCancel={()=>{textDrag.current=null;clearTextSelection();}}
+    onKeyDownCapture={event=>{
+      if(!textSelection.current || event.nativeEvent.isComposing)return;
+      if(event.key==="Escape" || (event.key.startsWith("Arrow") && !event.shiftKey)){
+        const {start,end,from,to}=textSelection.current;
+        const before=event.key==="ArrowLeft" || event.key==="ArrowUp";
+        clearTextSelection();
+        focusNotebookText(before?start.field:end.field,before?from:to);
+        event.preventDefault();event.stopPropagation();
+        return;
+      }
+      if(event.ctrlKey || event.metaKey || event.altKey)return;
+      if(event.key==="Backspace" || event.key==="Delete" || event.key==="Enter" || event.key.length===1){
+        event.preventDefault();event.stopPropagation();
+        replaceTextSelection(event.key==="Enter"?"\n":event.key.length===1?event.key:"");
+      }
+    }}
+    onCopyCapture={event=>{
+      if(!textSelection.current)return;
+      event.clipboardData.setData("text/plain",clipboardText(textSelection.current));
+      event.preventDefault();event.stopPropagation();
+    }}
+    onCutCapture={event=>{
+      if(!textSelection.current)return;
+      event.clipboardData.setData("text/plain",clipboardText(textSelection.current));
+      event.preventDefault();event.stopPropagation();
+      replaceTextSelection("");
+    }}
+    onPasteCapture={event=>{
+    if(textSelection.current && !event.clipboardData.files.length){
+      event.preventDefault();event.stopPropagation();
+      replaceTextSelection(event.clipboardData.getData("text/plain"));return;
+    }
     if(!copiedNotebookLines || event.clipboardData.getData(notebookClipboardType)!==copiedNotebookLines.token)return;
     const source=(event.target as Element).closest<HTMLElement>("[data-notebook-row-index]");
     const row=source ? Number(source.dataset.notebookRowIndex) : -1;

@@ -3864,6 +3864,9 @@ code {
   background: color-mix(in srgb, var(--event-color) 27%, var(--surface));
   border-left-color: var(--event-color);
 }
+.imported-timed-event[style*="--event-color"] {
+  background:color-mix(in srgb,var(--event-color) 28%,var(--surface));
+}
 .calendar-event::before {
   content: "";
   display: inline-block;
@@ -8418,8 +8421,8 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .unscheduled-tasks .day-note {display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px;width:100%;min-width:0;}
 .unscheduled-tasks .day-note .day-note-week {width:20px;height:19px;min-height:0;}
 .day-note-inline {display:block;width:100%;min-height:19px;max-height:calc(3.9em + 4px);padding:2px 3px;border-color:transparent;overflow-y:auto;}
-.day-note-inline {color:#b0202b;font-weight:700;}
-:root[data-theme="dark"] .day-note-inline {color:#ff929a;}
+.day-note textarea.day-note-inline {color:#b0202b;font-weight:700;caret-color:currentColor;}
+:root[data-theme="dark"] .day-note textarea.day-note-inline {color:#ff929a;}
 .day-note-inline:focus {background:color-mix(in srgb,var(--surface) 70%,transparent);}
 .date-preview-label {display:block;grid-column:1/-1;padding:2px 4px 5px;color:var(--ink);font-size:12px;font-weight:700;}
 .day-note-error {grid-column:1/-1;}
@@ -8620,11 +8623,10 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .mood-main-calendar-toggle {margin:3px 6px;}
 .mood-main-calendar-toggle[aria-pressed="true"] {border-color:var(--green);background:var(--green-soft);}
 .calendar-bottom-notes .notebook-tabs {
-  gap:2px;
-  min-height:36px;
-  padding:0 6px;
-  align-items:stretch;
-  border-bottom:1px solid var(--panel-edge);
+  gap:4px;
+  min-height:39px;
+  padding:4px 2px;
+  align-items:center;
   scrollbar-width:none;
 }
 .calendar-bottom-notes .notebook-tab {
@@ -8635,7 +8637,7 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   gap:1px;
   padding:0 3px 0 2px;
   border:0;
-  border-radius:0;
+  border-radius:7px;
   color:var(--muted);
   background:transparent;
 }
@@ -8668,27 +8670,16 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   color:var(--ink);
 }
 .calendar-bottom-notes .notebook-tab[data-active] {
-  background:linear-gradient(to top,color-mix(in srgb,var(--tab-tone) 12%,transparent),transparent);
+  background:color-mix(in srgb,var(--tab-tone) 13%,var(--surface));
   color:var(--ink);
-}
-.calendar-bottom-notes .notebook-tab[data-active]::after {
-  content:"";
-  position:absolute;
-  bottom:0;
-  left:6px;
-  right:6px;
-  height:2px;
-  border-radius:2px 2px 0 0;
-  background:var(--tab-tone);
-  pointer-events:none;
 }
 .calendar-bottom-notes .notebook-tab[data-active] button:first-child {font-weight:650;}
 .calendar-bottom-notes .notebook-tab button[aria-label]:last-child {opacity:0;}
 .calendar-bottom-notes .notebook-tab:is(:hover,:focus-within) button[aria-label]:last-child {opacity:1;}
 .calendar-bottom-notes .notebook-new-tab {min-width:30px;justify-content:center;align-self:center;}
 .calendar-bottom-notes .notebook-column-head {
-  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px;min-height:30px;padding:3px 6px;
-  background:var(--surface);
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px;min-height:34px;padding:5px 13px 3px;
+  background:var(--notepad-paper,var(--surface));
 }
 .calendar-bottom-notes .notebook-column-grid:has(.notebook-weekday) .notebook-column-head {min-height:52px;}
 .notebook-column-head .notebook-column-title {width:100%;min-height:22px;color:var(--ink);font-size:13px;font-weight:650;padding:1px 2px;}
@@ -8696,7 +8687,49 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .notebook-column-tools {display:flex;align-items:center;gap:1px;visibility:hidden;}
 .notebook-column-head:is(:hover,:focus-within) .notebook-column-tools {visibility:visible;}
 @media(hover:none) {.notebook-column-tools {visibility:visible;}}
-.notebook-column .note-checklist {padding-top:1px;}
+.calendar-bottom-notes {
+  --notepad-paper:color-mix(in srgb,var(--surface) 96%,var(--secondary));
+  background:var(--panel-surface);
+}
+.calendar-bottom-notes .notebook-column-editor {
+  border-color:color-mix(in srgb,var(--panel-edge) 75%,transparent);
+  border-radius:10px;
+  background:var(--notepad-paper);
+  overflow:hidden;
+}
+.calendar-bottom-notes .notebook-column + .notebook-column {
+  border-color:color-mix(in srgb,var(--panel-edge) 62%,transparent);
+}
+.calendar-bottom-notes .notebook-column .note-checklist {padding:2px 10px 12px;}
+.calendar-bottom-notes .notebook-column-editor .note-actions {padding:5px 10px;}
+.calendar-bottom-notes .notebook-text-row[data-notebook-todo] > .note-line {
+  min-height:22px;gap:3px;align-items:start;border-radius:5px;
+}
+.calendar-bottom-notes .notebook-text-row[data-notebook-todo] .rich-note-field {
+  min-height:22px;line-height:1.42;padding:2px 4px;
+}
+.calendar-bottom-notes .notebook-text-row[data-notebook-todo] input[type="checkbox"] {
+  width:14px;height:14px;margin-top:4px;accent-color:var(--green);
+}
+.calendar-bottom-notes .notebook-text-row[data-notebook-todo]:hover > .note-line:not([data-note-flag]) {
+  background:color-mix(in srgb,var(--ink) 4%,transparent);
+}
+.calendar-bottom-notes .notebook-text-row.group-selected {
+  outline:0 !important;
+  box-shadow:inset 2px 0 var(--green) !important;
+}
+.planner-notepad .rich-note-field::selection,
+.planner-notepad .rich-note-field *::selection {background:#bbd7f4;color:#14243a;}
+.planner-notepad .rich-note-field::highlight(notebook-text),
+.planner-notepad .rich-note-field *::highlight(notebook-text) {background:#bbd7f4;color:#14243a;}
+.notebook-text-row[data-text-selected-empty] .rich-note-field:empty::before {
+  display:inline-block;width:.6em;height:1.1em;background:#bbd7f4;content:"\00a0";vertical-align:text-bottom;
+}
+:root[data-theme="dark"] .planner-notepad .rich-note-field::selection,
+:root[data-theme="dark"] .planner-notepad .rich-note-field *::selection {background:#3a6086;color:#f1f7ff;}
+:root[data-theme="dark"] .planner-notepad .rich-note-field::highlight(notebook-text),
+:root[data-theme="dark"] .planner-notepad .rich-note-field *::highlight(notebook-text) {background:#3a6086;color:#f1f7ff;}
+:root[data-theme="dark"] .notebook-text-row[data-text-selected-empty] .rich-note-field:empty::before {background:#3a6086;}
 .notebook-column .notebook-text-row:first-child .rich-note-field {padding-top:0;}
 .notebook-row-divider {cursor:grab;}
 .notebook-row-divider:active {cursor:grabbing;}
@@ -8766,6 +8799,19 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
   --task-ink: color-mix(in srgb, var(--task-pigment) 23%, #f5f7fa);
   --task-edge: color-mix(in srgb, var(--task-pigment) 75%, #fff);
   --task-swatch-weight: 48%;
+}
+[data-theme="dark"] .calendar-workspace [style*="--task-pigment"] {
+  --task-bg:color-mix(in srgb,var(--task-pigment) 49%,var(--surface));
+  --task-ink:#f7f9fc;
+  --task-edge:color-mix(in srgb,var(--task-pigment) 77%,#fff);
+}
+[data-theme="dark"] .calendar-workspace :is(.timed-task,.night-task,.period-task-row)[style*="--calendar-group-color"] {
+  background:color-mix(in srgb,var(--calendar-group-color) 49%,var(--surface));
+  color:#f7f9fc;
+}
+[data-theme="dark"] :is(.imported-timed-event,.imported-night-task,.calendar-event,.day-import,.month-event)[style*="--event-color"] {
+  background:color-mix(in srgb,var(--event-color) 46%,var(--surface));
+  color:#f7f9fc;
 }
 .color-picker .color-swatch[style*="--task-pigment"] {
   background: color-mix(in srgb, var(--task-pigment) var(--task-swatch-weight), var(--surface));

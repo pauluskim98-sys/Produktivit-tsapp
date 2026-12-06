@@ -51,14 +51,24 @@ function renderRuns(root:HTMLElement,runs:NoteRun[]) {
   }
   root.replaceChildren(fragment);
 }
+export function richNoteOffset(editor:HTMLElement,node:Node,offset:number) {
+  const prefix=document.createRange();
+  prefix.selectNodeContents(editor);
+  prefix.setEnd(node,offset);
+  const fragment=document.createElement("div");
+  fragment.append(prefix.cloneContents());
+  return readRuns(fragment).reduce((count,run)=>count+run.text.length,0);
+}
 export type TodoFlag = "red" | "yellow" | "green";
-export default function RichNoteLine({text,runs,label,preferences,onChange,onBlur,onFocus,onFiles,autoFocus=false,compact=false,placeholder="Notiz schreiben …",onCaret,onKeyDown,maxLength,onMakeTodos,onTodoFlag,todoFlag}:{
+export default function RichNoteLine({text,runs,label,preferences,onChange,onBlur,onFocus,onFiles,autoFocus=false,compact=false,placeholder="Notiz schreiben …",onCaret,onKeyDown,maxLength,onMakeTodos,onTodoFlag,todoFlag,onFormatTextRange,canFlagTextRange}:{
   text:string;runs?:NoteRun[];label:string;preferences:NotePreferences;
   onChange:(text:string,runs:NoteRun[])=>void;onBlur:()=>unknown;onFocus?:()=>void;onFiles?:(files:File[])=>void;
   autoFocus?:boolean;compact?:boolean;placeholder?:string;maxLength?:number;
   onMakeTodos?:(start:number,end:number)=>void;
   onTodoFlag?:(flag:TodoFlag)=>void;
   todoFlag?:TodoFlag;
+  onFormatTextRange?:(command:string,value?:string,size?:number)=>void;
+  canFlagTextRange?:()=>boolean;
   onCaret?:(position:number)=>void;
   onKeyDown?:(event:ReactKeyEvent<HTMLDivElement>,start:number,end:number)=>void;
 }){
@@ -74,8 +84,10 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
     const range=current?.rangeCount ? current.getRangeAt(0) : null;
     if(menu.current?.contains(document.activeElement) ||
       document.activeElement?.closest(".color-popup")) return false;
-    if(!editor || editor.closest(".area-selection-mode") || !range || range.collapsed ||
-       !editor.contains(range.commonAncestorContainer)) {
+    const inEditor=editor && range && (editor.contains(range.commonAncestorContainer) ||
+      (onFormatTextRange && editor.contains(range.startContainer) &&
+        editor.closest(".planner-notepad")?.contains(range.endContainer)));
+    if(!editor || editor.closest(".area-selection-mode") || !range || range.collapsed || !inEditor) {
       selection.current=null;
       setOpen(false);
       return false;
@@ -87,7 +99,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
     setPosition({x,y:above?rect.top-6:rect.bottom+6,above});
     setOpen(true);
     return true;
-  },[]);
+  },[Boolean(onFormatTextRange)]);
   useEffect(()=>{
     document.addEventListener("selectionchange",captureSelection);
     return ()=>document.removeEventListener("selectionchange",captureSelection);
@@ -116,17 +128,8 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
     if(!active?.rangeCount || !editor)return [0,0] as const;
     const current=active.getRangeAt(0);
     if(!editor.contains(current.commonAncestorContainer))return [0,0] as const;
-    const prefix=document.createRange();
-    prefix.selectNodeContents(editor);
-    prefix.setEnd(current.startContainer,current.startOffset);
-    const length=(range:Range)=>{
-      const fragment=document.createElement("div");
-      fragment.append(range.cloneContents());
-      return readRuns(fragment).reduce((count,run)=>count+run.text.length,0);
-    };
-    const start=length(prefix);
-    prefix.setEnd(current.endContainer,current.endOffset);
-    return [start,length(prefix)] as const;
+    return [richNoteOffset(editor,current.startContainer,current.startOffset),
+      richNoteOffset(editor,current.endContainer,current.endOffset)] as const;
   }
   const sync=()=>{
     if(!field.current)return;
@@ -140,7 +143,12 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   };
   function apply(command:string,value?:string,size?:number){
     const editor=field.current,range=selection.current,current=window.getSelection();
-    if(!editor || !range || !current || !editor.contains(range.commonAncestorContainer))return;
+    if(!editor || !range || !current)return;
+    if(!editor.contains(range.commonAncestorContainer)){
+      onFormatTextRange?.(command,value,size);
+      setOpen(false);
+      return;
+    }
     editor.focus();current.removeAllRanges();current.addRange(range);
     document.execCommand(command,false,value);
     if(size)editor.querySelectorAll<HTMLElement>('font[size="7"]').forEach((item)=>{item.removeAttribute("size");item.style.fontSize=`${size}px`;});
@@ -177,14 +185,14 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
       {([["bold","Fett","B"],["italic","Kursiv","I"],["underline","Unterstrichen","U"]] as const).map(([key,label,letter])=>
         <button type="button" key={key} className={`note-style-${key}`} aria-label={label} title={label}
           onMouseDown={(event)=>event.preventDefault()} onClick={()=>apply(key)}>{letter}</button>)}
-      {onMakeTodos && <button type="button" aria-label="Auswahl zu To-dos machen" title="Auswahl zu To-dos machen · Ohne Textauswahl: Strg + X"
+      {onMakeTodos && (!field.current || !selection.current || field.current.contains(selection.current.commonAncestorContainer)) && <button type="button" aria-label="Auswahl zu To-dos machen" title="Auswahl zu To-dos machen · Ohne Textauswahl: Strg + X"
         onMouseDown={event=>event.preventDefault()} onClick={()=>{
           const range=selection.current, current=window.getSelection();
           if(!range || !current)return;
           field.current?.focus();current.removeAllRanges();current.addRange(range);
           onMakeTodos(...offsets());current.removeAllRanges();setOpen(false);
         }}>☑</button>}
-      {onTodoFlag && ([["red","Rote"],["yellow","Gelbe"],["green","Grüne"]] as const).map(([flag,name])=>
+      {onTodoFlag && canFlagTextRange?.()!==false && ([["red","Rote"],["yellow","Gelbe"],["green","Grüne"]] as const).map(([flag,name])=>
         <button key={flag} type="button" data-note-flag={flag} aria-label={`${name} To-do-Flagge`}
           aria-pressed={todoFlag===flag} onMouseDown={event=>event.preventDefault()}
           onClick={()=>onTodoFlag(flag)}><Flag size={14}/></button>)}

@@ -209,7 +209,7 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
     style={{top:gridMinute(shownStart)*scale,height:Math.max(14,(shownEnd-shownStart)*scale),
       left:`calc(${lane/lanes*100}% + 2px)`,width:`calc(${100/lanes}% - 5px)`,
       transform:transform?`translate(${transform.x}px,${transform.y}px)`:undefined,
-      zIndex:transform?18:undefined,borderLeftColor:color,backgroundColor:`color-mix(in srgb,${color} 28%,var(--surface))`}}>
+      zIndex:transform?18:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
       title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>

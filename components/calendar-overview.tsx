@@ -301,6 +301,7 @@ function DateCell({
                 data-task-id={e.id}
                 className="month-event"
                 data-optional-event={e.imported?.optional || undefined}
+                style={{"--event-color":e.color} as React.CSSProperties}
                 key={e.id}
                 title={e.detail}
               >
