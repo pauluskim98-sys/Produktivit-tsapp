@@ -162,8 +162,14 @@ internal static class Program
                     navigationTimer.Stop();
                     if (e.IsSuccess)
                     {
+                        var firstDisplay = !browser.Visible;
                         browser.Visible = true;
                         startup.Visible = false;
+                        if (!checkOnly && firstDisplay && !menu.ContainsFocus)
+                        {
+                            browser.Select();
+                            if (Form.ActiveForm == window) browser.Focus();
+                        }
                     }
                     if (checkOnly)
                     {

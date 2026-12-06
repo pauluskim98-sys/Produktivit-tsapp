@@ -1187,7 +1187,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           setSelectedIds([]);
           setPicked(null);
         }
-        if (picked && e.key.startsWith("Arrow")) {
+        if (picked && (e.key==="ArrowUp" || e.key==="ArrowDown" ||
+          (selectionMode && (e.key==="ArrowLeft" || e.key==="ArrowRight")))) {
           e.preventDefault();
           navigateTask(picked, e.key);
           return;
@@ -2276,16 +2277,16 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     const onArrow=(event:KeyboardEvent)=>{
       if(event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (event.key!=="ArrowLeft" && event.key!=="ArrowRight") ||
-        picked || selected || newOpen || dayPanel || planning || settings || calendarEventEdit || calendarSettings || zoneEdit ||
+        selectionMode || selected || newOpen || dayPanel || planning || settings || calendarEventEdit || calendarSettings || zoneEdit ||
         journalDate || notebookSettings || columnSettings || notebookRowColumn ||
         document.querySelector('[aria-modal="true"],[role="menu"]') ||
-        (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=separator],.calendar-bottom-notes,.resource-drawer,.shortcut-welcome")))return;
+        (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable],[role=separator],.calendar-bottom-notes :is(button,a),.resource-drawer,.shortcut-welcome")))return;
       event.preventDefault();
       navigate(event.key==="ArrowLeft"?-1:1);
     };
     window.addEventListener("keydown",onArrow);
     return ()=>window.removeEventListener("keydown",onArrow);
-  },[navigate,picked,selected,newOpen,dayPanel,planning,settings,calendarEventEdit,calendarSettings,zoneEdit,journalDate,notebookSettings,columnSettings,notebookRowColumn]);
+  },[navigate,selectionMode,selected,newOpen,dayPanel,planning,settings,calendarEventEdit,calendarSettings,zoneEdit,journalDate,notebookSettings,columnSettings,notebookRowColumn]);
 
   const stepActiveNote=(direction:number)=>{
     if(activeNotebookPeriod)openPeriodNote(stepNotebookPeriod(plannerNoteKey,activeNotebookPeriod,direction));
