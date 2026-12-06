@@ -14,6 +14,7 @@ export function templateSettings(todo: Todo): Partial<Todo> {
     notes: todo.notes,
     priority: todo.priority,
     reminder: todo.reminder,
+    reminderMinutes: todo.reminderMinutes,
     location: todo.location,
     travelBefore: todo.travelBefore,
     travelAfter: todo.travelAfter,

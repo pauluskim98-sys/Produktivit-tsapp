@@ -6,6 +6,8 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountConfig, isGoogleSubject } from "./private-account.ts";
 import { applyCalendarRules, type CalendarRule } from "./calendar/overrides.ts";
+import { missedOptionalEvent } from "./calendar/event-edit.ts";
+import { reminderMinutes, storedReminderMinutes } from "./appointment-reminders.ts";
 import { parseICS } from "./calendar/ics.ts";
 import type {
   Todo,
@@ -79,6 +81,8 @@ CREATE TABLE IF NOT EXISTS CalendarHistory (id TEXT PRIMARY KEY, before TEXT NOT
 CREATE TABLE IF NOT EXISTS CalendarRule (connectionId TEXT NOT NULL REFERENCES CalendarConnection(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '', PRIMARY KEY(connectionId,kind,key));
 CREATE TABLE IF NOT EXISTS LifeState (id INTEGER PRIMARY KEY, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS CalendarSubscription (id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS AppointmentReminderProfile (id INTEGER PRIMARY KEY CHECK(id=1), email TEXT NOT NULL DEFAULT '', emailEnabled INTEGER NOT NULL DEFAULT 1, defaultMinutes INTEGER NOT NULL DEFAULT 0, zone TEXT NOT NULL DEFAULT 'UTC', seenAt INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS AppointmentReminderState (todoId TEXT NOT NULL REFERENCES Todo(id) ON DELETE CASCADE, due INTEGER NOT NULL, shown INTEGER NOT NULL DEFAULT 0, dismissed INTEGER NOT NULL DEFAULT 0, mailed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(todoId,due));
 CREATE INDEX IF NOT EXISTS todo_day ON Todo(userId, plannedDate, position);
 CREATE INDEX IF NOT EXISTS calendar_start ON CalendarEvent(start);
 `);
@@ -177,6 +181,7 @@ export function getTodos(): Todo[] {
       ...(descriptionRuns ? {descriptionRuns} : {}),
       done: Boolean(t.done),
       reminder: Boolean(t.reminder),
+      reminderMinutes: storedReminderMinutes(Number(t.reminder)),
       tags: (
         db
           .prepare(
@@ -213,7 +218,7 @@ export function putTodo(t: Todo) {
     t.position,
     t.createdAt,
     t.color || "green",
-    Number(Boolean(t.reminder)),
+    reminderMinutes(t),
     t.seriesId || "",
     t.location || "",
     t.travelBefore || 0,
@@ -260,7 +265,8 @@ export function getEvents(): CalendarEvent[] {
       )
       .all(USER) as unknown as CalendarEvent[]
   ).map((e) => ({ ...e, allDay: Boolean(e.allDay) }));
-  return applyCalendarRules(events,db.prepare("SELECT r.* FROM CalendarRule r JOIN CalendarConnection c ON c.id=r.connectionId WHERE c.userId=? ORDER BY r.key").all(USER) as unknown as CalendarRule[]);
+  return applyCalendarRules(events,db.prepare("SELECT r.* FROM CalendarRule r JOIN CalendarConnection c ON c.id=r.connectionId WHERE c.userId=? ORDER BY r.key").all(USER) as unknown as CalendarRule[])
+    .filter(event=>!missedOptionalEvent(event));
 }
 export function getMessages(todoId: string): ChatMessage[] {
   return db

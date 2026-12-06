@@ -7,6 +7,7 @@ const fields = [
   "done",
   "priority",
   "reminder",
+  "reminderMinutes",
   "location",
   "travelBefore",
   "travelAfter",

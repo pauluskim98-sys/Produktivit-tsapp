@@ -13,6 +13,8 @@ import {
   historySize,
 } from "@/lib/client-history";
 import ReminderSetup from "./reminder-setup";
+import { AppointmentNotices, AppointmentReminderSettings, useAppointmentReminders } from "./appointment-reminders";
+import { reminderMinutes, reminderOptions } from "@/lib/appointment-reminders";
 import LifeInbox from "./life-inbox";
 import CalendarTabs from "./calendar-tabs";
 import ZoneEditor from "./zone-editor";
@@ -147,7 +149,7 @@ import {
   Upload,
   CheckCheck,
 } from "lucide-react";
-import Timeline, { dragStartMinute, type TimeChange } from "./timeline";
+import Timeline, { AttendanceCheck, dragStartMinute, type TimeChange } from "./timeline";
 import type { PendingCreation } from "./timeline";
 import { gridMinute, scheduleAt, toMinutes } from "@/lib/schedule";
 import CategoryIcon from "./category-icon";
@@ -403,6 +405,7 @@ function MobileDay({
   );
 }
 export default function Planner({privateAccount=false}:{privateAccount?:boolean}) {
+  const reminders=useAppointmentReminders();
   useEffect(() => {
     const embedded = window.parent !== window && new URLSearchParams(location.search).has("boardNotes");
     if (embedded) document.documentElement.classList.add("lifemap-notes-frame");
@@ -457,6 +460,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     return ()=>window.removeEventListener("message",sync);
   },[]);
   const [selectionMenu, setSelectionMenu] = useState<{ x:number; y:number; ids:string[] } | null>(null);
+  const [selectedTodoBar,setSelectedTodoBar]=useState<{left:number;top:number}|null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   type Change = {
     id: string;
@@ -873,6 +877,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       detail?: string;
     } | null>(null),
     [busy, setBusy] = useState(false);
+  const [timedDrag,setTimedDrag]=useState(false);
   useDialog(
     Boolean(selected || settings || newOpen || planning || dayPanel || zoneEdit),
     selected ||
@@ -1725,6 +1730,13 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       setToast({text:"Importierter Termin geändert"});
     }catch(error){handleError(error);}
   };
+  const setImportedOptional=async(event:CalendarEvent,optional:boolean)=>{
+    try {
+      await api("/api/calendar-edit",{action:"event",id:event.connectionId,eventId:event.id,
+        details:{optional,optionalTimeZone:calendarTimeZone}});
+      await load();
+    }catch(error){handleError(error);}
+  };
   const navigateTask = (id: string, key: string, detail = false) => {
     const next = nextTask(
       state.todos.filter((t) => weekKeys.includes(t.plannedDate || "")),
@@ -2223,6 +2235,18 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   const weekKeys = days.map(dateKey);
   const end = days[6];
   const calendarEvents = state.events.filter((event)=>!hiddenCalendars.includes(event.connectionId));
+  useEffect(()=>{
+    const update=()=>{
+      const rows=Array.from(document.querySelectorAll<HTMLElement>("[data-notebook-todo][data-task-id]"))
+        .filter(row=>selectedIds.includes(row.dataset.taskId || "") && row.getClientRects().length);
+      const rect=rows.length===selectedIds.length && rows[0]?.getBoundingClientRect();
+      setSelectedTodoBar(rect?{left:Math.max(8,Math.min(innerWidth-120,rect.left)),top:Math.max(8,rect.top-40)}:null);
+    };
+    update();
+    window.addEventListener("scroll",update,true);
+    window.addEventListener("resize",update);
+    return ()=>{window.removeEventListener("scroll",update,true);window.removeEventListener("resize",update);};
+  },[selectedIds]);
   const calendarTodos = hiddenCalendars.includes("lifemap") ? [] : state.todos.filter((todo)=>!todo.tags.includes("stored") && !waitingNoteTodo(todo,noteToday))
     .map((todo)=>({...todo,calendarGroupColor:nativeGroupColor(todo.title,nativeCalendar.rules)}));
   const current = state.todos.find((todo)=>todo.id===selected);
@@ -2410,13 +2434,14 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         const ids=clicked && !selectedIds.includes(clicked) ? [clicked] : selectedIds;
         if(ids.length){
           event.preventDefault();
-          setSelectionMenu({x:Math.min(event.clientX,Math.max(0,innerWidth-165)),y:Math.min(event.clientY,Math.max(0,innerHeight-75)),ids});
+          setSelectionMenu({x:Math.min(event.clientX,Math.max(0,innerWidth-215)),y:Math.min(event.clientY,Math.max(0,innerHeight-135)),ids});
         }
       }}
       onClickCapture={(event) => {
         areaSelection.bind.onClickCapture(event);
         if (event.isPropagationStopped()) return;
         const target=event.target as Element;
+        if(target.closest("[data-attendance-check]"))return;
         if(journalDate && target.closest(".calendar-workspace") &&
           (target.closest(".time-slot") || !target.closest("button,a,input,textarea,select,label,summary,[contenteditable],[role=separator],[data-task-id],[data-calendar-event],.zone-block,.calendar-bottom-notes")))setJournalDate(null);
         if(target.closest(".notepad-size-options,.notepad-size-grip,.resize-handle"))return;
@@ -2523,6 +2548,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           </IconButton>
         </>}
       />
+      <AppointmentNotices reminders={reminders} onOpen={item=>{
+        setAnchor(item.day);setMobileDay(item.day);setOverview(null);setSelected(item.id);
+      }}/>
       {shortcutHints.firstUse && (
         <ShortcutWelcome onChoose={shortcutHints.configure} />
       )}
@@ -2532,7 +2560,18 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           style={areaSelection.rect}
         />
       )}
-      {selectionMenu && <div role="menu" className="planner-selection-menu selection-toolbar" style={{ position:"fixed", top:selectionMenu.y, left:selectionMenu.x, zIndex:1000 }}><button role="menuitem" onClick={() => { setSelectionMenu(null); void deleteGroup(selectionMenu.ids).catch(handleError); }}>{selectionMenu.ids.length===1?"Löschen":"Auswahl löschen"}</button><button role="menuitem" onClick={() => setSelectionMenu(null)}>Abbrechen</button></div>}
+      {selectionMenu && <div role="menu" className="planner-selection-menu selection-toolbar" style={{ position:"fixed", top:selectionMenu.y, left:selectionMenu.x, zIndex:1000 }}>
+        {selectionMenu.ids.length===1 && state.events.filter(event=>event.id===selectionMenu.ids[0]).map(event=>
+          <button key={event.id} role="menuitem" onClick={()=>{setSelectionMenu(null);void setImportedOptional(event,!event.optional);}}>
+            {event.optional?"Optional entfernen":"Als optional markieren"}
+          </button>)}
+        <button role="menuitem" onClick={() => { setSelectionMenu(null); void deleteGroup(selectionMenu.ids).catch(handleError); }}>{selectionMenu.ids.length===1?"Löschen":"Auswahl löschen"}</button><button role="menuitem" onClick={() => setSelectionMenu(null)}>Abbrechen</button></div>}
+      {selectedTodoBar && !selectionMode && <div className="note-format note-selection-toolbar selection-toolbar"
+        style={selectedTodoBar} role="group" aria-label="Ausgewählte To-dos markieren">
+        {([["red","Rote"],["yellow","Gelbe"],["green","Grüne"]] as const).map(([flag,name])=><button key={flag}
+          type="button" aria-label={`${name} To-do-Flagge`} data-note-flag={flag} onClick={()=>
+            window.dispatchEvent(new CustomEvent("lifemap-notebook-flags",{detail:{ids:selectedIds,flag}}))}><Flag size={14}/></button>)}
+      </div>}
       <DndContext
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
         sensors={sensors}
@@ -2589,7 +2628,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             return [];
           return closestCorners(scoped);
         }}
-        onDragStart={(e) =>
+        onDragStart={(e) =>{
+          setTimedDrag(e.active.data.current?.timed===true && !!e.active.data.current?.todoId);
           setDragged(
             state.todos.find(
               (t) => t.id === (e.active.data.current?.todoId || e.active.id),
@@ -2602,8 +2642,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     color: e.active.data.current.suggestion.color || "green",
                   }
                 : null),
-          )
-        }
+          );
+        }}
         onDragCancel={()=>setDragged(null)}
         onDragEnd={(event)=>{
           if (event.active.data.current?.kind === "life-tab") {
@@ -2783,6 +2823,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               {calendarFilters}
               <CalendarOverview
                 moods={moodView?notebookMoods:undefined}
+                onEventAttend={event=>void setImportedOptional(event,false)}
                 onToggle={toggle}
                 large
                 onExtend={extendAcross}
@@ -2890,6 +2931,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                   setNewOpen(true);
                 }}
                 onEvent={setCalendarEventEdit}
+                onEventAttend={event=>void setImportedOptional(event,false)}
                 onEventSchedule={rescheduleImported}
                 moods={moodView?notebookMoods:undefined}
                 renderUnscheduled={(key) => (
@@ -2901,6 +2943,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     {eventsFor(key)
                       .filter((e) => e.allDay)
                       .map((event) => (
+                        <div key={event.id} className="optional-event-row" data-optional-event={event.optional || undefined}>
                         <button
                           className="calendar-event"
                           style={
@@ -2913,13 +2956,14 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                               ).color,
                             } as React.CSSProperties
                           }
-                          key={event.id}
                           data-calendar-event={event.id}
                           data-task-flag={eventFlag(event)}
                           data-task-id={event.id}
                         >
                           {event.title}
                         </button>
+                        {event.optional && <AttendanceCheck event={event} onAttend={item=>void setImportedOptional(item,false)}/>}
+                        </div>
                       ))}
                     <TaskList id={key} todos={[]} onOpen={setSelected} onToggle={toggle}>
                     <DayNote day={key} onOpenNote={()=>{
@@ -3085,7 +3129,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         }]}>
           {dragged ? (
             <div
-              className="task-drag-group"
+              className={`task-drag-group${timedDrag?" timed-drag-group":""}`}
               data-active-task-drag
               aria-label="Gezogene Aufgaben"
             >
@@ -3233,6 +3277,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     time: draft.time,
                     duration: draft.time ? draft.duration || 60 : null,
                     reminder: draft.reminder,
+                    reminderMinutes: draft.reminderMinutes,
                   })),
               );
             } else await save(draft.plannedDate && draft.tags.includes("stored") ? restoreParkedTask(draft,draft.plannedDate,{
@@ -3254,6 +3299,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           showSchedule={!newSlot?.drawn}
           todo={{
             ...newTodo("", newSlot?.day || null, state.todos.length + 1),
+            reminder:reminders.defaultMinutes>0,
+            reminderMinutes:reminders.defaultMinutes,
             ...(newSlot?.category ? {
               tags: plannerPeriodTags([`c:${newSlot.category.id}`,"auto:day"],"day",newSlot.day),
               color: newSlot.category.color,
@@ -3366,6 +3413,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       {settings && (
         <Settings
           privateAccount={privateAccount}
+          reminders={reminders}
           state={state}
           shortcutHints={shortcutHints}
           onClose={() => {
@@ -3813,6 +3861,7 @@ function Detail({
   const [titleChoicesOpen,setTitleChoicesOpen]=useState(false);
   const [chosenTemplate,setChosenTemplate]=useState<string|null>(null);
   const [categoryOpen,setCategoryOpen]=useState(false);
+  const [reminderOpen,setReminderOpen]=useState(false);
   useEffect(()=>{
     let live=true;
     void Promise.all([fetch("/api/task-templates").then(r=>r.ok?r.json():[]),fetch("/api/life").then(r=>r.ok?r.json():null)])
@@ -4787,17 +4836,26 @@ function Detail({
             )}
             </div>
             <div className="detail-reminder-colors">
+              <div className="appointment-reminder-picker">
               <button
                 type="button"
-                className="reminder-toggle"
-                aria-pressed={Boolean(draft.reminder)}
-                onClick={() => update({ reminder: !draft.reminder })}
+                className="icon-button reminder-toggle"
+                aria-label="Terminerinnerung"
+                aria-expanded={reminderOpen}
+                data-enabled={reminderMinutes(draft)>0}
+                title={reminderOptions.find(([value])=>value===reminderMinutes(draft))?.[1]}
+                onClick={() => setReminderOpen(value=>!value)}
               >
                 <Bell size={16} />
-                <span>
-                  Erinnerung<small>1 Tag vorher</small>
-                </span>
               </button>
+              {reminderOpen && <div role="group" aria-label="Zeitpunkt der Erinnerung" className="appointment-reminder-times">
+                {reminderOptions.map(([minutes,label])=><button key={minutes} type="button"
+                  aria-pressed={minutes===reminderMinutes(draft)}
+                  onClick={()=>{update({reminder:minutes>0,reminderMinutes:minutes});setReminderOpen(false);}}>
+                  {label}
+                </button>)}
+              </div>}
+              </div>
               <div className="detail-color-row">
                 <ColorPicker
                   expandable
@@ -5116,6 +5174,7 @@ function TodoChat({
 }
 function Settings({
   privateAccount,
+  reminders,
   state,
   shortcutHints,
   onClose,
@@ -5125,6 +5184,7 @@ function Settings({
   onAccent,
 }: {
   privateAccount: boolean;
+  reminders: ReturnType<typeof useAppointmentReminders>;
   state: AppState;
   shortcutHints: ReturnType<typeof useShortcutPreferences>;
   accent: string;
@@ -5218,6 +5278,7 @@ function Settings({
             </div>
           ))}
         </div>
+        <AppointmentReminderSettings reminders={reminders} privateAccount={privateAccount}/>
         <details className="settings-section"><summary>Verbindungen und Tastenkürzel</summary>
           <TodoistSettings onRefresh={onRefresh} />
           <ShortcutSettings preference={shortcutHints.preference} enabled={shortcutHints.enabled} onChange={shortcutHints.configure}/>

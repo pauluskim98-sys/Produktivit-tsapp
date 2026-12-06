@@ -16,6 +16,7 @@ export interface Todo {
   done: boolean;
   priority: Priority;
   reminder?: boolean;
+  reminderMinutes?: number;
   location?: string;
   travelBefore?: number;
   travelAfter?: number;
@@ -42,6 +43,8 @@ export interface CalendarConnection {
   lastError: string;
 }
 export interface CalendarEvent {
+  optional?: boolean;
+  optionalTimeZone?: string;
   seriesId?: string;
   color?: string;
   group?: string;

@@ -15,12 +15,11 @@ if (!columns.some((c) => c.name === "reminder")) process.exit(0);
 const now = Date.now();
 for (const todo of db
   .prepare(
-    "SELECT id,title,plannedDate,time FROM Todo WHERE reminder=1 AND done=0 AND plannedDate IS NOT NULL",
+    "SELECT id,title,plannedDate,time,reminder FROM Todo WHERE reminder>0 AND done=0 AND plannedDate IS NOT NULL",
   )
   .all()) {
   const event = new Date(`${todo.plannedDate}T${todo.time || "09:00"}:00`);
-  const due = new Date(event);
-  due.setDate(due.getDate() - 1);
+  const due = new Date(event.getTime()-(todo.reminder===1?1440:todo.reminder)*60000);
   if (now < due.getTime() || now >= event.getTime()) continue;
   const key = due.toISOString();
   if (
@@ -32,7 +31,7 @@ for (const todo of db
   const message = `${todo.title}\n${event.toLocaleDateString("de-DE")} · ${todo.time || "09:00"}`;
   // Passing user text through argv avoids evaluating it as AppleScript.
   const script =
-    'on run argv\ndisplay notification (item 1 of argv) with title "Raum · Morgen geplant" sound name "Glass"\nend run';
+    'on run argv\ndisplay notification (item 1 of argv) with title "LifeMap · Terminerinnerung" sound name "Glass"\nend run';
   try {
     if (process.argv.includes("--dry-run")) {
       console.log(JSON.stringify({ id: todo.id, due: key, title: todo.title }));

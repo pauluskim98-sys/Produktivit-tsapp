@@ -100,6 +100,7 @@ interface Props {
   targetSlot: { day: string; time: string } | null;
   onEvent: (event: CalendarEvent) => void;
   onEventSchedule: (event:CalendarEvent,schedule:EventSchedule)=>Promise<void>;
+  onEventAttend: (event:CalendarEvent)=>void;
   calendarFilters?: React.ReactNode;
   zoneMode?: boolean;
   zones?: CalendarZone[];
@@ -132,9 +133,10 @@ export function dragStartMinute(
         : 0),
   );
 }
-function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected,onOpen,onSchedule}:{
+function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected,onOpen,onSchedule,onAttend}:{
   event:CalendarEvent;day:string;start:number;end:number;lane:number;lanes:number;scale:number;color:string;
   selected:boolean;onOpen:Props["onEvent"];onSchedule:Props["onEventSchedule"];
+  onAttend:Props["onEventAttend"];
 }){
   const first=new Date(event.start),last=new Date(event.end);
   const origin=first.getHours()*60+first.getMinutes();
@@ -202,6 +204,7 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
       }}><span/></button>;
   }
   return <article ref={setNodeRef} className={`timed-event imported-timed-event ${selected?"is-selected":""}`}
+    data-optional-event={event.optional || undefined}
     data-task-id={event.id} data-calendar-event={event.id} data-task-flag={eventFlag(event)}
     style={{top:gridMinute(shownStart)*scale,height:Math.max(14,(shownEnd-shownStart)*scale),
       left:`calc(${lane/lanes*100}% + 2px)`,width:`calc(${100/lanes}% - 5px)`,
@@ -211,9 +214,19 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
       title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
     </button>
-    {ownsStart && handle("start")}
-    {ownsEnd && handle("end")}
+    {event.optional ? <AttendanceCheck event={event} onAttend={onAttend}/> : <>
+      {ownsStart && handle("start")}
+      {ownsEnd && handle("end")}
+    </>}
+    {preview && <span className="resize-label">{[preview.start,preview.end].map(time=>
+      new Date(time).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})).join(" – ")}</span>}
   </article>;
+}
+
+export function AttendanceCheck({event,onAttend}:{event:CalendarEvent;onAttend:Props["onEventAttend"]}){
+  return <input className="optional-attendance" type="checkbox" checked={false}
+    data-attendance-check aria-label={`Teilgenommen: ${event.title}`}
+    onChange={()=>onAttend(event)}/>;
 }
 function TimedTask({
   todo,
@@ -530,7 +543,7 @@ function TimedTask({
       )}
       {preview && (
         <span className="resize-label">
-          {shown.time} · {shown.duration} Min.
+          {shown.time} – {toTime((toMinutes(shown.time)+(shown.duration || 60))%1440)} · {shown.duration || 60} Min.
         </span>
       )}
     </article>
@@ -549,6 +562,7 @@ function TimeColumn({
   onExtend,
   onEvent,
   onEventSchedule,
+  onEventAttend,
   onSelectSlot,
   targetSlot,
   scale = MINUTE_HEIGHT,
@@ -597,8 +611,7 @@ function TimeColumn({
       event,
     });
   }
-  const layout = layoutIntervals(
-    items.flatMap((item) =>
+  const segments = items.flatMap((item) =>
       item.event
         ? splitAtSix(item.start, item.end)
             .filter((p) => p.start >= 360)
@@ -608,8 +621,11 @@ function TimeColumn({
               id: `${item.id}:${part.start}`,
             }))
         : [item],
-    ),
   );
+  const layout = [
+    ...segments.filter(item=>item.event?.optional).map(item=>({...item,lane:0,lanes:1})),
+    ...layoutIntervals(segments.filter(item=>!item.event?.optional)),
+  ];
   return (
     <div
       className="time-column"
@@ -694,10 +710,10 @@ function TimeColumn({
               new Date(e.end) > midnight,
           )
           .map((e) => (
+            <div key={e.id} className="optional-event-row" data-optional-event={e.optional || undefined}>
             <button
               className="night-task imported-night-task"
               style={{"--event-color":eventPresentation(e,colors[e.connectionId]).color} as React.CSSProperties}
-              key={e.id}
               data-calendar-event={e.id}
               data-task-flag={eventFlag(e)}
               data-task-id={e.id}
@@ -706,6 +722,8 @@ function TimeColumn({
             >
               {e.title}
             </button>
+            {e.optional && <AttendanceCheck event={e} onAttend={onEventAttend}/>}
+            </div>
           ))}
       </div>
       {layout.map((item) =>
@@ -734,7 +752,7 @@ function TimeColumn({
             end={item.end} lane={item.lane} lanes={item.lanes} scale={scale}
             color={eventPresentation(item.event!,colors[item.event!.connectionId]).color}
             selected={selected===item.event!.id || !!selectedIds?.includes(item.event!.id)}
-            onOpen={onEvent} onSchedule={onEventSchedule}/>
+            onOpen={onEvent} onSchedule={onEventSchedule} onAttend={onEventAttend}/>
         ),
       )}
     </div>
@@ -1027,18 +1045,6 @@ export default function Timeline(props: Props) {
         })}
       </div>
       <div className="timeline-body">
-        {props.days.some((d) => dateKey(d) === dateKey(now)) && (
-          <div
-            className="now-line timeline-now-line"
-            aria-label={`Aktuelle Uhrzeit ${toTime(now.getHours() * 60 + now.getMinutes())}`}
-            style={{
-              top: gridMinute(now.getHours() * 60 + now.getMinutes()) * scale,
-            }}
-          >
-            <i />
-          </div>
-        )}
-
         <div className="time-axis" style={{ height: 1140 * scale }}>
           {Array.from({ length: 19 }, (_, i) => {
             const h = (i + 6) % 24;
@@ -1059,6 +1065,9 @@ export default function Timeline(props: Props) {
               key={day}
             >
               <TimeColumn {...props} day={day} scale={scale} />
+              {day===dateKey(now) && <div className="now-line"
+                aria-label={`Aktuelle Uhrzeit ${toTime(now.getHours()*60+now.getMinutes())}`}
+                style={{top:gridMinute(now.getHours()*60+now.getMinutes())*scale}}><i/></div>}
               {(() => {
                 const active = draft && day >= [draft.day,draft.endDay].sort()[0] &&
                   day <= [draft.day,draft.endDay].sort()[1] ? creationRange(draft.anchor,draft.current) : null;

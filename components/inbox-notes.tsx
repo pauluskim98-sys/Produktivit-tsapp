@@ -4,7 +4,8 @@ import PlannerNotepad from "./planner-notepad";
 import { useEffect } from "react";
 import type { NotebookLesson, NotebookMood } from "@/lib/notebook-layout";
 import type { Todo } from "@/lib/types";
-import { appendNotebookRow, noteWithTasks, withNotebookHeading, withNotebookLesson, withNotebookMood, withoutNotebookLines } from "./planner-notepad";
+import { appendNotebookRow, legacyNoteTodoId, noteWithTasks, readNoteLines, serializeNoteLines, withNotebookHeading, withNotebookLesson, withNotebookMood, withoutNotebookLines } from "./planner-notepad";
+import type { TodoFlag } from "./rich-note-line";
 import type { NotePreferences } from "@/lib/note-todos";
 export default function InboxNotes({
   value,
@@ -44,6 +45,18 @@ export default function InboxNotes({
   onSave: (text: string) => Promise<void>;
 }) {
   const { text, setText, flush, error } = useAutosaveText(value, onSave, `lifemap-notebook-draft:${noteDate}`);
+  useEffect(()=>{
+    const flagRows=(event:Event)=>{
+      const {ids,flag}=(event as CustomEvent<{ids:string[];flag:TodoFlag}>).detail;
+      const lines=readNoteLines(text);
+      const matches=lines.map((_,index)=>ids.includes(legacyNoteTodoId(noteDate,index)));
+      if(!matches.some(Boolean))return;
+      setText(serializeNoteLines(lines.map((line,index)=>matches[index]?{...line,box:true,flag}:line)));
+      void flush();
+    };
+    window.addEventListener("lifemap-notebook-flags",flagRows);
+    return ()=>window.removeEventListener("lifemap-notebook-flags",flagRows);
+  },[noteDate,text,setText,flush]);
   useEffect(()=>{
     registerStore?.(async(tasks)=>{
       setText(noteWithTasks(text,tasks,titled));

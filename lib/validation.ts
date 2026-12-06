@@ -3,6 +3,7 @@ import { TASK_COLOR_VALUES } from "./task-colors.ts";
 import type { Todo } from "./types";
 import { isDateKey } from "./dates.ts";
 import { accountConfig } from "./private-account.ts";
+import { validReminderMinutes } from "./appointment-reminders.ts";
 export function validTodo(value: unknown): Todo {
   if (!value || typeof value !== "object")
     throw new Error("Ungültige Aufgabe.");
@@ -68,6 +69,8 @@ export function validTodo(value: unknown): Todo {
     throw new Error("Ungültige Farbe.");
   if (t.reminder !== undefined && typeof t.reminder !== "boolean")
     throw new Error("Ungültige Erinnerung.");
+  if(t.reminderMinutes!==undefined && !validReminderMinutes(t.reminderMinutes))
+    throw new Error("Ungültiger Erinnerungszeitpunkt.");
   if (
     t.seriesId !== undefined &&
     (typeof t.seriesId !== "string" ||
@@ -94,7 +97,7 @@ export function validTodo(value: unknown): Todo {
     ...t,
     descriptionRuns:validNoteRuns(t.descriptionRuns,t.description),
     seriesId: t.seriesId || "",
-    reminder: Boolean(t.reminder),
+    reminder: t.reminderMinutes===undefined ? Boolean(t.reminder) : t.reminderMinutes>0,
     color: t.color || "green",
     title: t.title.trim(),
     tags: [...new Set(t.tags.map((s) => s.trim()))],

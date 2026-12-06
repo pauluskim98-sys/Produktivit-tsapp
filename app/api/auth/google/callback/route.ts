@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { accountConfig, isGoogleSubject, issueSession, oauthCookie, sessionCookie } from "@/lib/private-account";
 import { completeDesktopSignIn } from "@/lib/desktop-sign-in";
+import { db, withAccountDatabase } from "@/lib/db";
+export const runtime="nodejs";
 export async function GET(request:NextRequest) {
   const cfg=accountConfig();
   if(cfg.mode!=="private")return new Response(null,{status:503});
@@ -15,6 +17,10 @@ export async function GET(request:NextRequest) {
     const profileResponse=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:`Bearer ${token.access_token}`},cache:"no-store",signal:AbortSignal.timeout(12000)});
     const profile=await profileResponse.json();
     if(!profileResponse.ok || profile.email_verified!==true || !isGoogleSubject(profile.sub)) return finish("/login?status=denied");
+    if(typeof profile.email==="string" && /^[^\s,@<>]+@[^\s,@<>]+\.[^\s,@<>]+$/.test(profile.email) && profile.email.length<=254){
+      await withAccountDatabase(profile.sub,()=>db.prepare(`INSERT INTO AppointmentReminderProfile(id,email) VALUES(1,?)
+        ON CONFLICT(id) DO UPDATE SET email=excluded.email`).run(profile.email));
+    }
     if(desktop)return finish(completeDesktopSignIn(desktop,profile.sub)?"/login?desktop=finished":"/login?status=failed");
     const response=finish("/lifemap");
     response.cookies.set(sessionCookie,await issueSession(cfg.key,profile.sub),{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*86400});

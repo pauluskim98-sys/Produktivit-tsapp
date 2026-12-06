@@ -12,6 +12,7 @@ import { eventFlag, taskFlag, taskPriority, TASK_COLOR_HEX } from "@/lib/task-co
 import { calendarTitle } from "@/lib/calendar-title";
 import { moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
 import { taskDay } from "@/lib/planner-day";
+import { AttendanceCheck } from "./timeline";
 const dow = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 type Props = {
   period: string;
@@ -30,6 +31,7 @@ type Props = {
   onImportance?: (todo:Todo,important:boolean)=>void;
   onExtend?: (todo: Todo, days: string[]) => Promise<void>;
   onCreate?: (day: string, pointer?: CalendarPointer) => void;
+  onEventAttend?: (event:CalendarEvent)=>void;
 };
 export function CalendarOverview(props: Props) {
   const range = periodRange(props.period);
@@ -139,6 +141,7 @@ function DateCell({
       color: t.calendarGroupColor || TASK_COLOR_HEX[t.color || "green"],
       detail: `${t.title}${t.time ? `\n${t.time} · ${t.duration || 60} Min.` : ""}${t.description ? `\n${t.description}` : ""}`,
       todo: t,
+      imported:undefined,
       flag: taskFlag(taskPriority(t)),
       taskIds: [t.id],
     })),
@@ -157,6 +160,7 @@ function DateCell({
         props.connections.find((c) => c.id === e.connectionId)?.color,
       ).color,
       todo: undefined as Todo | undefined,
+      imported:e,
       flag: eventFlag(e),
       taskIds: [] as string[],
     })),
@@ -296,12 +300,14 @@ function DateCell({
                 data-task-flag={e.flag}
                 data-task-id={e.id}
                 className="month-event"
+                data-optional-event={e.imported?.optional || undefined}
                 key={e.id}
                 title={e.detail}
               >
                 <i style={{ background: e.color }} />
 
                 <span>{calendarTitle(e.title)}</span>
+                {e.imported?.optional && props.onEventAttend && <AttendanceCheck event={e.imported} onAttend={props.onEventAttend}/>}
               </div>
             ),
           )}

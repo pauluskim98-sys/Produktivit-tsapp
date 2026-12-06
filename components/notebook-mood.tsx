@@ -18,7 +18,7 @@ export default function NotebookMoodPicker({ value, onScore }: {
       {moodBands.map(({through,color,label},index)=>{
         const Face=moodFaces[index];
         return <div key={through} className="journal-mood-band" style={{"--mood-color":color} as React.CSSProperties}>
-          <Face size={14} aria-label={label} role="img"/>
+          <Face className="journal-colored-face" size={14} aria-label={label} role="img"/>
           <div className="journal-mood-values">
             {scores.filter(score=>moodBand(score)===index).map(score=><button key={score} type="button"
               className="journal-mood-face" aria-label={`Stimmung ${score} von 10 · ${label}`}

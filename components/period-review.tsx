@@ -22,6 +22,10 @@ import {
   type ReviewPeriod,
 } from "@/lib/period-review";
 import { freeTime } from "@/lib/free-time";
+import { notebookPeriodKey } from "@/lib/notebook";
+import { journalFieldKey, journalFreeLineKey, journalMoodKey, journalPageKey, journalPageSections, journalSectionCatalog, readJournalMood } from "@/lib/journal-layout";
+import { hasMatchingCalendarWeekday } from "@/lib/calendar/overrides";
+import { readNoteLines } from "./planner-notepad";
 import GoalsPanel from "./goals-panel";
 import CategoryIcon from "./category-icon";
 import { useDialog } from "./use-dialog";
@@ -154,6 +158,7 @@ export default function PeriodReview({
   const tasks = state.todos.filter(
     (t) =>
       t.plannedDate &&
+      (period.kind!=="week" || !t.seriesId) &&
       t.plannedDate >= range.start &&
       t.plannedDate <= range.end,
   );
@@ -165,7 +170,27 @@ export default function PeriodReview({
     d = addDays(d, 1)
   )
     days.push(dateKey(d));
-  const time = freeTime(days, state.todos, state.events);
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const reportEvents=state.events.filter(event=>!event.optional && (period.kind!=="week" ||
+    (!event.seriesId && !hasMatchingCalendarWeekday(state.events,event,zone))));
+  const reportTodos=period.kind==="week"?state.todos.filter(todo=>!todo.seriesId):state.todos;
+  const time = freeTime(days, reportTodos, reportEvents);
+  const noteText=(value:string|undefined)=>readNoteLines(value ?? "")
+    .map(line=>[line.heading,line.text].filter(Boolean).join("\n")).join("\n").trim();
+  const weekKey=notebookPeriodKey("week",period.anchor);
+  const weekEntries=period.kind==="week"?Object.entries(state.dayNotes)
+    .filter(([key])=>key===weekKey || (key.startsWith("note-column:") && key.endsWith(`:${weekKey}`)))
+    .map(([key,value])=>({key,text:noteText(value)})).filter(item=>item.text):[];
+  const journalCatalog=period.kind==="week"?journalSectionCatalog(state.dayNotes):[];
+  const journalEntries=period.kind==="week"?days.map(day=>{
+    const text=noteText(state.dayNotes[journalPageKey(day)]);
+    const sections=journalPageSections(state.dayNotes,day,journalCatalog).flatMap(field=>{
+      const body=noteText(state.dayNotes[journalFieldKey(day,field.id)] ?? state.dayNotes[journalFreeLineKey(day,field.id)]);
+      return body?[{...field,body}]:[];
+    });
+    const mood=readJournalMood(day,state.dayNotes[journalMoodKey(day)] ?? "");
+    return {day,text,sections,mood};
+  }).filter(entry=>entry.text || entry.sections.length || entry.mood):[];
   const tabs = life ? lifeTabs(life) : [];
   const categories = life
     ? [
@@ -360,6 +385,18 @@ export default function PeriodReview({
             </div>
           </aside>
           <div className="review-next">
+            {(weekEntries.length>0 || journalEntries.length>0) && <div className="review-written">
+              {weekEntries.length>0 && <section><h3>Wochenpad</h3>
+                {weekEntries.map(entry=><p key={entry.key}>{entry.text}</p>)}
+              </section>}
+              {journalEntries.length>0 && <section><h3>Tagebuch</h3>
+                {journalEntries.map(entry=><article key={entry.day}>
+                  <h4>{format(entry.day)}</h4>{entry.text && <p>{entry.text}</p>}
+                  {entry.mood && <p><strong>Stimmung {entry.mood.score}/10</strong>{entry.mood.reason && ` · ${entry.mood.reason}`}</p>}
+                  {entry.sections.map(field=><p key={field.id}><strong>{field.title}</strong>{" "}{field.body}</p>)}
+                </article>)}
+              </section>}
+            </div>}
             <div className="review-next-heading">
               <span className="review-eyebrow">Dein nächstes Kapitel</span>
               <h3>

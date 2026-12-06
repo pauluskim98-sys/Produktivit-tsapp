@@ -75,6 +75,7 @@ export function autoSchedule(
         });
         let allDay = false;
         for (const e of events) {
+          if(e.optional)continue;
           if (e.allDay) {
             if (e.start.slice(0, 10) <= day && e.end.slice(0, 10) > day)
               allDay = true;

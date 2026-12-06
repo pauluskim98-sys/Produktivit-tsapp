@@ -158,7 +158,7 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
             event.preventDefault();event.stopPropagation();saveScore(null);
           }
         }}>
-        <Face size={15} aria-hidden="true"/>
+        <Face className={mood ? "journal-colored-face" : undefined} size={15} aria-hidden="true"/>
       </button>
       <NotebookMoodPicker value={mood} onScore={saveScore}/>
     </div>

@@ -2,7 +2,7 @@ import { addDays, dateKey, isDateKey, parseDate } from "../dates.ts";
 import type { CalendarEvent } from "../types";
 
 export type EventSchedule = Pick<CalendarEvent,"start"|"end"|"allDay">;
-export type EventDetails = Partial<EventSchedule & Pick<CalendarEvent,"description"|"location">>;
+export type EventDetails = Partial<EventSchedule & Pick<CalendarEvent,"description"|"location"|"optional"|"optionalTimeZone">>;
 export type RecurringSchedule = { offset:number; duration?:number; allDay?:boolean };
 export type RecurringDetails = Pick<EventDetails,"description"|"location"> & {schedule?:RecurringSchedule};
 const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -13,6 +13,16 @@ export function readEventDetails(input:unknown):EventDetails {
   if(input===undefined)return {};
   if(!input || typeof input!=="object")throw Error("Ungültige Termindaten.");
   const data=input as Record<string,unknown>,result:EventDetails={};
+  if(data.optional!==undefined){
+    if(typeof data.optional!=="boolean")throw Error("Ungültiger Teilnahmestatus.");
+    result.optional=data.optional;
+  }
+  if(data.optionalTimeZone!==undefined){
+    if(typeof data.optionalTimeZone!=="string" || data.optionalTimeZone.length>80)throw Error("Ungültige Zeitzone.");
+    try { new Intl.DateTimeFormat("de-DE",{timeZone:data.optionalTimeZone}); }
+    catch { throw Error("Ungültige Zeitzone."); }
+    result.optionalTimeZone=data.optionalTimeZone;
+  }
   for(const key of ["description","location"] as const){
     if(data[key]===undefined)continue;
     if(typeof data[key]!=="string" || data[key].length>(key==="location"?500:10000))throw Error("Ungültige Termindetails.");
@@ -26,6 +36,13 @@ export function readEventDetails(input:unknown):EventDetails {
     (allDay?(!isDateKey(start)||!isDateKey(end)):(!valid(start)||!valid(end))) || start>=end)
     throw Error("Das Terminende muss nach dem Beginn liegen.");
   return {...result,start,end,allDay};
+}
+
+export function missedOptionalEvent(event:CalendarEvent,now=new Date()) {
+  if(!event.optional)return false;
+  if(!event.optionalTimeZone)return (event.allDay?event.start:dateKey(new Date(event.start)))<dateKey(now);
+  const formatter=new Intl.DateTimeFormat("sv-SE",{timeZone:event.optionalTimeZone,year:"numeric",month:"2-digit",day:"2-digit"});
+  return (event.allDay?event.start:formatter.format(new Date(event.start)))<formatter.format(now);
 }
 
 export function readRecurringDetails(input:unknown):RecurringDetails {
