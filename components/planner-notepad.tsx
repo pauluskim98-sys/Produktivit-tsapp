@@ -235,7 +235,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       else if(!resizing)moveRow(index,target);
     },options);
     window.addEventListener("pointercancel",cancel,options);
-    window.addEventListener("blur",cancel,options);
+    window.addEventListener("blur",cancel,{signal:controller.signal});
   }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
   function insert(i:number, before:string, after:string) { commit([...lines.slice(0,i),{...lines[i],text:before},blank(after,lines[i].box),...lines.slice(i+1)]); requestAnimationFrame(()=>{fields.current[i+1]?.focus();fields.current[i+1]?.setSelectionRange(0,0);}); }
