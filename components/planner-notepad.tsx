@@ -1,5 +1,5 @@
 "use client";
-import { finishChecklistLine, sliceNoteRuns, withoutChecklistBox } from "@/lib/note-format";
+import { addChecklistBoxAtCaret, finishChecklistLine, sliceNoteRuns, withoutChecklistBox } from "@/lib/note-format";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
@@ -270,7 +270,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       }
       field?.focus();
       if(field instanceof HTMLTextAreaElement){
-        const position=atEnd?field.value.length:0;
+        const position=offset ?? (atEnd?field.value.length:0);
         field.setSelectionRange(position,position);
       }
       else if(field){
@@ -353,7 +353,11 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     if(event.nativeEvent.isComposing)return false;
     if(event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="x" && start===end && window.getSelection()?.isCollapsed!==false){
       event.preventDefault();event.stopPropagation();
-      if(!line.box){patch(index,{box:true,plain:undefined,done:false});focusLine(index);}
+      const box=addChecklistBoxAtCaret(line,start);
+      if(box){
+        commit([...lines.slice(0,index),...box.rows,...lines.slice(index+1)]);
+        focusLine(index+box.checkboxIndex,false,box.caret);
+      }
       return true;
     }
     const atStart=start===0 && end===0;

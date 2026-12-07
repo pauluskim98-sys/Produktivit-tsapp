@@ -53,6 +53,25 @@ export function withoutChecklistBox<T extends ChecklistLine>(line: T): T {
   return {...line,box:false,plain:true,done:false};
 }
 
+export function addChecklistBoxAtCaret<T extends ChecklistLine>(line:T,caret:number) {
+  const offset=Math.max(0,Math.min(caret,line.text.length));
+  const start=offset>0?line.text.lastIndexOf("\n",offset-1)+1:0;
+  if(line.box && start===0)return null;
+  const nextBreak=line.text.indexOf("\n",offset);
+  const end=nextBreak<0?line.text.length:nextBreak;
+  const fragment=(from:number,to:number)=>{
+    const text=line.text.slice(from,to);
+    return {text,runs:line.runs && sliceNoteRuns(line.runs,from,to),
+      size:line.size,color:line.color,bold:line.bold,italic:line.italic};
+  };
+  const checkbox:ChecklistLine={...fragment(start,end),box:true,done:false};
+  const rows:Array<T | ChecklistLine>=[];
+  if(start>0)rows.push({...line,...fragment(0,start-1)});
+  rows.push(start===0?{...line,...checkbox,plain:undefined}:checkbox);
+  if(end<line.text.length)rows.push({...fragment(end+1,line.text.length),box:false,plain:true});
+  return {rows,checkboxIndex:start>0?1:0,caret:offset-start};
+}
+
 export function finishChecklistLine<T extends ChecklistLine>(
   lines: readonly T[], index: number, start: number, end: number,
 ): Array<T | ChecklistLine> {

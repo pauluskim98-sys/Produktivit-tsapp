@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { finishChecklistLine, withoutChecklistBox } from "../lib/note-format.ts";
+import { addChecklistBoxAtCaret, finishChecklistLine, withoutChecklistBox } from "../lib/note-format.ts";
 import { notePeriod, putInNoteTodo, waitingNoteTodo } from "../lib/note-todos.ts";
 import { tabEmoji } from "../lib/tab-emoji.ts";
 import type { Todo } from "../lib/types.ts";
@@ -53,5 +53,28 @@ test("Enter inside a formatted item preserves both text fragments", () => {
   ],0,5,6);
   assert.deepEqual(result.map(({text,box,runs})=>[text,box,runs]),[
     ["Erste",true,[{text:"Erste",bold:true}]],["Zweite",true,[{text:"Zweite",italic:true}]],
+  ]);
+});
+
+test("Ctrl+X boxes only the line at the caret and preserves neighboring text and styles",()=>{
+  const result=addChecklistBoxAtCaret({
+    text:"Vorher\nTermin\nDanach",box:false,plain:true,
+    runs:[{text:"Vorher\n",bold:true},{text:"Termin\nDanach",italic:true}],
+  },9);
+  assert.equal(result?.checkboxIndex,1);
+  assert.equal(result?.caret,2);
+  assert.deepEqual(result?.rows.map(({text,box,runs})=>[text,box,runs]),[
+    ["Vorher",false,[{text:"Vorher",bold:true}]],
+    ["Termin",true,[{text:"Termin",italic:true}]],
+    ["Danach",false,[{text:"Danach",italic:true}]],
+  ]);
+});
+
+test("Ctrl+X creates a checkbox on an empty caret line without duplicating an existing box",()=>{
+  assert.equal(addChecklistBoxAtCaret({text:"Erste\nZweite",box:true},3),null);
+  const result=addChecklistBoxAtCaret({text:"Erste\n\nLetzte",box:true,done:true},6);
+  assert.equal(result?.caret,0);
+  assert.deepEqual(result?.rows.map(({text,box,done})=>[text,box,done]),[
+    ["Erste",true,true],["",true,false],["Letzte",false,undefined],
   ]);
 });
