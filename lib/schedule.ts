@@ -20,6 +20,9 @@ export function toMinutes(time: string): number {
 export function toTime(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
+export function appointmentTimeLabel(start:string,duration:number,end=toTime((toMinutes(start)+duration)%1440)) {
+  return `${start} – ${end} · ${duration} Min.`;
+}
 export function dayDistance(start: string, end: string): number {
   return Math.round(
     (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /

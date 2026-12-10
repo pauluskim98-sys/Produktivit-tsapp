@@ -12,4 +12,5 @@ data/
 *.db
 desktop/bin/
 desktop/obj/
+desktop/runtime/
 coverage/

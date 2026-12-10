@@ -2396,17 +2396,31 @@ code {
 .resize-handle:focus-visible span {
   opacity: 1;
 }
-.resize-label {
+.calendar-time-caption {
   position: absolute;
-  bottom: 100%;
-  left: 0;
-  background: var(--task-ink);
-  color: white;
-  border-radius: 4px;
-  padding: 3px;
+  z-index: 1;
+  top: 1px;
+  left: 4px;
+  max-width: calc(100% - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 9px;
+  line-height: 11px;
 }
+.calendar-time-caption[data-changing] {
+  font-weight: 700;
+  max-width: none;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.timed-task .timed-main { padding-top: 12px; }
+.imported-timed-event .imported-event-title { top: 12px; }
 .timed-event {
   display: flex;
   flex-direction: column;
@@ -7577,7 +7591,8 @@ button[hidden] {
 .drag-group-item { display:flex; align-items:center; gap:6px; border-left-width:1px; }
 .drag-group-item span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .task-drag-group.timed-drag-group {height:100%;min-width:0;}
-.timed-drag-group .drag-group-item {flex:0 0 100%;min-height:0;box-sizing:border-box;padding:0 5px;}
+.timed-drag-group .drag-group-item {position:relative;flex:0 0 100%;min-height:0;box-sizing:border-box;padding:10px 5px 0;}
+.imported-drag-group .drag-group-item {background:color-mix(in srgb,var(--event-color) 42%,var(--surface));border-left-color:var(--event-color);}
 .note-heading { display:flex!important; align-items:center; justify-content:space-between; gap:8px; }
 .note-heading button { padding:2px; border:0; border-radius:5px; background:transparent; color:var(--green); cursor:pointer; }
 .note-heading button:hover { background:var(--green-soft); }

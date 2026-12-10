@@ -149,9 +149,10 @@ import {
   Upload,
   CheckCheck,
 } from "lucide-react";
-import Timeline, { AttendanceCheck, dragStartMinute, type TimeChange } from "./timeline";
+import Timeline, { AttendanceCheck, dragStartMinute, importedAppointmentTimeLabel, type TimeChange } from "./timeline";
 import type { PendingCreation } from "./timeline";
-import { gridMinute, scheduleAt, toMinutes } from "@/lib/schedule";
+import { appointmentTimeLabel, gridMinute, scheduleAt, toMinutes } from "@/lib/schedule";
+import { withinCalendarDragLane } from "@/lib/calendar-interactions";
 import CategoryIcon from "./category-icon";
 import { lifeTabs, baseLifeTabs } from "@/lib/life-tabs";
 import type { LifeState } from "@/lib/life";
@@ -878,6 +879,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     } | null>(null),
     [busy, setBusy] = useState(false);
   const [timedDrag,setTimedDrag]=useState(false);
+  const [draggedImported,setDraggedImported]=useState<CalendarEvent|null>(null);
+  const dragLane=useRef<string|null>(null);
   useDialog(
     Boolean(selected || settings || newOpen || planning || dayPanel || zoneEdit),
     selected ||
@@ -1900,6 +1903,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     delta,
   }: DragEndEvent) => {
     setDragged(null);
+    setDraggedImported(null);
+    dragLane.current=null;
     if (!over || active.id === over.id) return;
     if(active.data.current?.calendarEventId){
       const event=state.events.find(item=>item.id===active.data.current?.calendarEventId);
@@ -2415,6 +2420,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   return (
     <div
       className={`app-shell ${selectionMode ? "area-selection-mode" : ""}`}
+      data-desktop-ready={!loading || undefined}
       tabIndex={-1}
       {...areaSelection.bind}
       onPointerDownCapture={event=>{
@@ -2602,6 +2608,16 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               : args.droppableContainers,
           };
           const hits = pointerWithin(scoped);
+          const timeGrid=hits.find(hit=>scoped.droppableContainers.some(c=>c.id===hit.id && c.data.current?.kind==="timegrid"));
+          if(dragLane.current && timeGrid && args.pointerCoordinates){
+            const candidate=scoped.droppableContainers.find(c=>c.id===timeGrid.id);
+            const lane=scoped.droppableContainers.find(c=>c.data.current?.kind==="timegrid" && c.data.current?.day===dragLane.current);
+            const bounds=lane && args.droppableRects.get(lane.id);
+            const {x,y}=args.pointerCoordinates;
+            if(lane && bounds && y>=bounds.top && y<=bounds.bottom && withinCalendarDragLane(x,bounds.left,bounds.right))
+              return [{id:lane.id}];
+            dragLane.current=candidate?.data.current?.day ?? null;
+          }
           if (hits.length)
             return [...hits].sort(
               (a, b) =>
@@ -2631,6 +2647,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         }}
         onDragStart={(e) =>{
           setTimedDrag(e.active.data.current?.timed===true && !!e.active.data.current?.todoId);
+          dragLane.current=e.active.data.current?.timed?e.active.data.current?.day ?? null:null;
+          setDraggedImported(state.events.find(event=>event.id===e.active.data.current?.calendarEventId) ?? null);
           setDragged(
             state.todos.find(
               (t) => t.id === (e.active.data.current?.todoId || e.active.id),
@@ -2645,7 +2663,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                 : null),
           );
         }}
-        onDragCancel={()=>setDragged(null)}
+        onDragCancel={()=>{setDragged(null);setDraggedImported(null);dragLane.current=null;}}
         onDragEnd={(event)=>{
           if (event.active.data.current?.kind === "life-tab") {
             if (event.over?.data.current?.kind === "life-tab")
@@ -3126,7 +3144,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           const rect=grid.getBoundingClientRect(), scale=Number(grid.dataset.minuteHeight)||.55;
           const {time}=scheduleAt(dragStartMinute(active,activatorEvent,transform,rect.top,scale));
           const minute=toMinutes(time);
-          return {...transform,x:rect.left+3-activeNodeRect.left,y:rect.top+(minute<360?1080:gridMinute(minute))*scale-activeNodeRect.top};
+          const anchor=rect.left+3-activeNodeRect.left;
+          const x=active.data.current?.timed ? anchor+7*Math.tanh((transform.x-anchor)/24) : anchor;
+          return {...transform,x,y:rect.top+(minute<360?1080:gridMinute(minute))*scale-activeNodeRect.top};
         }]}>
           {dragged ? (
             <div
@@ -3143,11 +3163,18 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                   className={`drag-group-item color-${todo.color || "green"}`}
                   style={taskColorStyle(todo.color)}
                 >
+                  {timedDrag && todo.time && <span className="calendar-time-caption">{appointmentTimeLabel(todo.time,todo.duration || 60)}</span>}
                   <CategoryIcon id={todo.tags.find((tag)=>tag.startsWith("c:"))?.slice(2) || "todo"} size={14} /><span>{todo.title}</span>
                 </div>
               ))}
             </div>
-          ) : null}
+          ) : draggedImported && <div className="task-drag-group timed-drag-group imported-drag-group">
+            <div className="drag-group-item" style={{"--event-color":eventPresentation(draggedImported,
+              state.connections.find(c=>c.id===draggedImported.connectionId)?.color).color} as React.CSSProperties}>
+              <span className="calendar-time-caption">{importedAppointmentTimeLabel(draggedImported)}</span>
+              <span>{draggedImported.title}</span>
+            </div>
+          </div>}
         </DragOverlay>
         {dayPanel && (
           <DayPanel

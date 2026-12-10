@@ -1,30 +1,49 @@
 param([switch]$RestartOnly, [switch]$OpenIfClosed)
 $ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
-$node = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
-if (!(Test-Path -LiteralPath $node)) { $node = (Get-Command node.exe).Source }
-$next = Join-Path $root 'node_modules\next\dist\bin\next'
-if (!(Test-Path -LiteralPath $next)) { throw 'Die Lifemap-Abhaengigkeiten fehlen.' }
+. (Join-Path $PSScriptRoot 'Desktop-LifemapServer.ps1')
 
-Push-Location -LiteralPath $root
-try {
-  if (!$RestartOnly) {
-    & $node $next build
-    if ($LASTEXITCODE -ne 0) { throw 'Build fehlgeschlagen. Der laufende Server wird nicht neu gestartet.' }
-  }
-  if (!(Test-Path -LiteralPath (Join-Path $root '.next\BUILD_ID'))) { throw 'Es gibt noch keinen fertigen Lifemap-Build.' }
-  $listener = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($listener) {
-    $server = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-    $page = & curl.exe --noproxy '*' -fsS --max-time 4 http://127.0.0.1:3000/lifemap
-    if ($server.ExecutablePath -ne $node -or $server.CommandLine -notmatch 'next[/\\]dist[/\\]bin[/\\]next.*start.*127\.0\.0\.1.*3000' -or ($page -join "`n") -notmatch '<title>Lifemap') {
-      throw 'Der Prozess auf Anschluss 3000 ist nicht eindeutig Lifemap. Er bleibt offen.'
+$node = Get-LifemapNode
+if (!(Test-Path -LiteralPath $lifemapNext -PathType Leaf)) { throw 'Die LifeMap-Abhaengigkeiten fehlen.' }
+$old = @(Get-LifemapBuilds | Select-Object -First 1)[0]
+if ($RestartOnly) {
+  if (!$old) { throw 'Es gibt noch keinen fertigen LifeMap-Build.' }
+  $build = $old
+} else {
+  $build = New-LifemapBuild $node
+  if ($old) {
+    # Keep hashed assets available to existing windows across the server switch.
+    $oldStatic = Join-Path $lifemapRoot "$old\static"
+    $newStatic = Join-Path $lifemapRoot "$build\static"
+    if ((Test-Path -LiteralPath $oldStatic) -and (Test-Path -LiteralPath $newStatic)) {
+      & robocopy.exe $oldStatic $newStatic /E /XC /XN /XO /NJH /NJS /NFL /NDL /NP | Out-Null
+      if ($LASTEXITCODE -ge 8) { throw 'Die Dateien fuer offene LifeMap-Fenster konnten nicht uebernommen werden.' }
     }
-    Stop-Process -Id $server.ProcessId
   }
-  $starter = Join-Path $root 'Start-Lifemap.ps1'
-  & $starter -CheckOnly
-  if ($OpenIfClosed -and !(Get-Process Lifemap -ErrorAction SilentlyContinue)) { & $starter }
+}
+
+$client = New-LifemapHttpClient
+try {
+  Invoke-WithLifemapStartupLock {
+    Stop-LifemapServer $client
+    try {
+      Start-LifemapServer $node $build $client
+      if ($old -and $old -ne $build) { Set-LifemapBuild 'previous' $old }
+      Set-LifemapBuild 'active' $build
+      Write-Output 'Lifemap ist erreichbar.'
+    } catch {
+      $updateError = $_
+      if ($old -and $old -ne $build) {
+        Write-LifemapStartupLog ("Update fehlgeschlagen, stelle {0} wieder her." -f $old)
+        Stop-LifemapServer $client
+        Start-LifemapServer $node $old $client
+        Set-LifemapBuild 'active' $old
+      }
+      throw $updateError
+    }
+  }
+  if ($OpenIfClosed -and !(Get-Process Lifemap -ErrorAction SilentlyContinue)) {
+    & (Join-Path $PSScriptRoot 'Start-Lifemap.ps1')
+  }
 } finally {
-  Pop-Location
+  $client.Dispose()
 }

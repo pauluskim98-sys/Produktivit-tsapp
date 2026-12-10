@@ -24,6 +24,7 @@ import type { CalendarPointer } from "@/lib/calendar-interactions";
 import { resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import {
   creationRange as rawCreationRange,
+  appointmentTimeLabel,
   MINUTE_HEIGHT,
   gridMinute as rawGridMinute,
   clockMinute as rawClockMinute,
@@ -144,8 +145,8 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
   const ownsStart=dateKey(first)===day && start===origin;
   const ownsEnd=(dateKey(last)===day && end===ending) ||
     (end===1440 && ending===0 && dateKey(addDays(last,-1))===day);
-  const {setNodeRef,listeners,attributes,transform}=useDraggable({
-    id:`calendar-event:${event.id}:${day}`,data:{calendarEventId:event.id,timed:true},disabled:!ownsStart,
+  const {setNodeRef,listeners,attributes,isDragging}=useDraggable({
+    id:`calendar-event:${event.id}:${day}`,data:{calendarEventId:event.id,timed:true,day},disabled:!ownsStart,
   });
   const resizeGesture=useRef<AbortController|null>(null);
   useEffect(()=>()=>resizeGesture.current?.abort(),[]);
@@ -155,6 +156,7 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
   const endShift=preview ? (Date.parse(preview.end)-last.valueOf())/60000 : 0;
   const shownStart=Math.max(360,Math.min(1440,start+startShift));
   const shownEnd=Math.min(1440,end+endShift);
+  const timing=importedAppointmentTimeLabel(preview ?? event);
   async function commit(change:EventSchedule){
     setSaving(true);
     try {await onSchedule(event,change);}
@@ -208,8 +210,8 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
     data-task-id={event.id} data-calendar-event={event.id} data-task-flag={eventFlag(event)}
     style={{top:gridMinute(shownStart)*scale,height:Math.max(14,(shownEnd-shownStart)*scale),
       left:`calc(${lane/lanes*100}% + 2px)`,width:`calc(${100/lanes}% - 5px)`,
-      transform:transform?`translate(${transform.x}px,${transform.y}px)`:undefined,
-      zIndex:transform?18:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
+      opacity:isDragging?0:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
+    <span className="calendar-time-caption" data-changing={!!preview || undefined}>{timing}</span>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
       title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
@@ -218,9 +220,13 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
       {ownsStart && handle("start")}
       {ownsEnd && handle("end")}
     </>}
-    {preview && <span className="resize-label">{[preview.start,preview.end].map(time=>
-      new Date(time).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})).join(" – ")}</span>}
   </article>;
+}
+
+export function importedAppointmentTimeLabel(event:Pick<CalendarEvent,"start"|"end">) {
+  const first=new Date(event.start),last=new Date(event.end);
+  const clock=(date:Date)=>toTime(date.getHours()*60+date.getMinutes());
+  return appointmentTimeLabel(clock(first),Math.round((last.valueOf()-first.valueOf())/60000),clock(last));
 }
 
 export function AttendanceCheck({event,onAttend}:{event:CalendarEvent;onAttend:Props["onEventAttend"]}){
@@ -264,6 +270,7 @@ function TimedTask({
     data: {
       todoId: todo.id,
       timed: true,
+      day,
       travelBefore: todo.travelBefore || 0,
     },
     disabled: offset !== 0,
@@ -491,6 +498,9 @@ function TimedTask({
       data-task-id={todo.id}
       title={`${todo.title}\n${todo.time}–${endText}\n${todo.duration || 60} Minuten · Wegzeit ${(todo.travelBefore || 0) + (todo.travelAfter || 0)} Min. · Gesamt ${(todo.duration || 60) + (todo.travelBefore || 0) + (todo.travelAfter || 0)} Min.`}
     >
+      <span className="calendar-time-caption" data-changing={!!preview || undefined}>
+        {appointmentTimeLabel(shown.time,shown.duration || 60)}
+      </span>
       {before > 0 && (
         <button
           className="travel-part travel-before"
@@ -540,11 +550,6 @@ function TimedTask({
           {sideHandle("left")}
           {sideHandle("right")}
         </>
-      )}
-      {preview && (
-        <span className="resize-label">
-          {shown.time} – {toTime((toMinutes(shown.time)+(shown.duration || 60))%1440)} · {shown.duration || 60} Min.
-        </span>
       )}
     </article>
   );
@@ -1076,7 +1081,7 @@ export default function Timeline(props: Props) {
                 if(!range)return null;
                 return <div className="creation-preview" data-pending={pending ? "true" : undefined}
                   style={{top:range.start*scale,height:Math.max(8,range.duration*scale)}}>
-                  <span>{range.time} – {toTime((toMinutes(range.time)+range.duration)%1440)}</span>
+                  <span>{appointmentTimeLabel(range.time,range.duration)}</span>
                 </div>;
               })()}
             </div>

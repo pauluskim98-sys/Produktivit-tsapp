@@ -3,6 +3,10 @@ import { dateKey, parseDate, addDays, monday, isDateKey } from "./dates.ts";
 import { toMinutes, toTime } from "./schedule.ts";
 export type BrowsePeriod = "week" | "month" | "year";
 export type CalendarPointer = { x: number; y: number };
+export function withinCalendarDragLane(x:number,left:number,right:number) {
+  const resistance=Math.min(10,(right-left)*.1);
+  return x>=left-resistance && x<=right+resistance;
+}
 
 export function placeCalendarEditor(pointer: CalendarPointer, panel: {width:number;height:number}, viewport: {width:number;height:number}) {
   const gap = 12;

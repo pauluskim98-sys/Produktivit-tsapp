@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  appointmentTimeLabel,
   creationRange,
   scheduleAt,
   resizeSchedule,
@@ -8,6 +9,16 @@ import {
   layoutIntervals,
 } from "../lib/schedule.ts";
 import type { Todo } from "../lib/types.ts";
+import { withinCalendarDragLane } from "../lib/calendar-interactions.ts";
+test("the time caption includes the appointment length and handles midnight", () => {
+  assert.equal(appointmentTimeLabel("11:00",90),"11:00 – 12:30 · 90 Min.");
+  assert.equal(appointmentTimeLabel("23:45",30),"23:45 – 00:15 · 30 Min.");
+});
+test("calendar column resistance holds across a small boundary crossing", () => {
+  assert.equal(withinCalendarDragLane(205,100,200),true);
+  assert.equal(withinCalendarDragLane(213,100,200),false);
+  assert.equal(withinCalendarDragLane(107,80,100),false);
+});
 test("drop snaps to quarter hours, preserves duration and bounds start", () => {
   assert.deepEqual(scheduleAt(553, 90), { time: "09:15", duration: 90 });
   assert.deepEqual(scheduleAt(-40), { time: "00:00", duration: 60 });

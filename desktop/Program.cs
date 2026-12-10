@@ -43,8 +43,17 @@ internal static class Program
         {
             Text = "Erneut versuchen", AutoSize = true, Anchor = AnchorStyles.Top, Visible = false,
         };
+        using var fallback = new Button
+        {
+            Text = "Im Browser öffnen", AutoSize = true, Visible = false,
+        };
+        using var recoveryActions = new FlowLayoutPanel
+        {
+            AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Top,
+        };
+        recoveryActions.Controls.AddRange(new Control[] { retry, fallback });
         startup.Controls.Add(message, 0, 1);
-        startup.Controls.Add(retry, 0, 2);
+        startup.Controls.Add(recoveryActions, 0, 2);
         content.Controls.Add(startup);
         using var menu = new MenuStrip();
         using var account = new ToolStripMenuItem("Konto");
@@ -59,7 +68,25 @@ internal static class Program
         Uri? onlineOrigin = null;
         Uri destination = Home;
         string? addressFile = null;
+        string? projectPath = null;
+        var serverReady = false;
+        var startupAttempt = 0;
+        var opening = false;
         using var navigationTimer = new System.Windows.Forms.Timer { Interval = 30000 };
+        using var retryTimer = new System.Windows.Forms.Timer { Interval = 900 };
+
+        void WriteStartupLog(string stage)
+        {
+            if (projectPath == null) return;
+            try
+            {
+                var logs = Path.Combine(projectPath, "data", "desktop");
+                Directory.CreateDirectory(logs);
+                File.AppendAllText(Path.Combine(logs, "startup.log"), $"{DateTime.UtcNow:O} {stage}{Environment.NewLine}");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
 
         void Navigate(Uri uri)
         {
@@ -86,27 +113,53 @@ internal static class Program
         void ShowFailure(string reason)
         {
             navigationTimer.Stop();
+            retryTimer.Stop();
             if (window.IsDisposed) return;
+            opening = false;
+            WriteStartupLog(reason);
             if (checkOnly) { window.Close(); return; }
             if (view != null) view.Visible = false;
             message.Text = reason;
             startup.Visible = true;
             startup.BringToFront();
             retry.Visible = true;
+            fallback.Visible = serverReady;
+        }
+
+        void RetryDisplay(string reason)
+        {
+            if (!opening || !serverReady || startupAttempt >= 2)
+            {
+                ShowFailure(reason);
+                return;
+            }
+            if (retryTimer.Enabled) return;
+            navigationTimer.Stop();
+            WriteStartupLog(reason);
+            message.Text = "Die Kalenderansicht wird erneut geladen …";
+            retryTimer.Start();
         }
 
         async Task OpenAsync()
         {
+            opening = true;
+            startupAttempt++;
             retry.Visible = false;
-            message.Text = "LifeMap wird geöffnet …";
+            fallback.Visible = false;
+            message.Text = "Lokaler LifeMap-Dienst wird geprüft …";
             startup.Visible = true;
             view?.Dispose();
             view = null;
+            serverReady = false;
             try
             {
                 var project = FindProject();
+                projectPath = project;
+                WriteStartupLog($"Windows-Start {startupAttempt}");
                 await EnsureServerAsync(project);
                 if (window.IsDisposed) return;
+                serverReady = true;
+                message.Text = "Kalenderansicht wird vorbereitet …";
 
                 var browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = paper, Visible = false };
                 view = browser;
@@ -152,34 +205,59 @@ internal static class Program
                 };
                 core.ProcessFailed += (_, e) =>
                 {
+                    if (window.IsDisposed || !ReferenceEquals(view, browser)) return;
                     if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
                         CoreWebView2ProcessFailedKind.RenderProcessExited)
-                        ShowFailure("Die Anzeige von LifeMap wurde unterbrochen.");
+                        RetryDisplay("Die Anzeige von LifeMap wurde unterbrochen.");
                 };
-                core.NavigationCompleted += (_, e) =>
+                core.NavigationCompleted += async (_, e) =>
                 {
+                    if (window.IsDisposed || !ReferenceEquals(view, browser) || retryTimer.Enabled) return;
                     if (!e.IsSuccess && e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
-                    navigationTimer.Stop();
-                    if (e.IsSuccess)
+                    if (!e.IsSuccess || e.HttpStatusCode >= 400)
                     {
-                        var firstDisplay = !browser.Visible;
-                        browser.Visible = true;
-                        startup.Visible = false;
-                        if (!checkOnly && firstDisplay && !menu.ContainsFocus)
+                        RetryDisplay("Der Kalender konnte nicht geladen werden.");
+                        return;
+                    }
+                    if (opening && destination == Home)
+                    {
+                        try
                         {
-                            browser.Select();
-                            if (Form.ActiveForm == window) browser.Focus();
+                            var ready = await WaitForCalendarAsync(core);
+                            if (window.IsDisposed || !ReferenceEquals(view, browser) || retryTimer.Enabled) return;
+                            if (!ready)
+                            {
+                                RetryDisplay("LifeMap hat keine Kalenderansicht geliefert.");
+                                return;
+                            }
                         }
+                        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+                        {
+                            if (!window.IsDisposed && ReferenceEquals(view, browser))
+                                RetryDisplay("Die Kalenderansicht antwortet nicht.");
+                            return;
+                        }
+                    }
+                    navigationTimer.Stop();
+                    if (opening)
+                    {
+                        opening = false;
+                        startupAttempt = 0;
+                        WriteStartupLog("Kalenderansicht bereit");
+                    }
+                    var firstDisplay = !browser.Visible;
+                    browser.Visible = true;
+                    startup.Visible = false;
+                    if (!checkOnly && firstDisplay && !menu.ContainsFocus)
+                    {
+                        browser.Select();
+                        if (Form.ActiveForm == window) browser.Focus();
                     }
                     if (checkOnly)
                     {
                         var layoutFits = content.Top >= menu.Bottom && browser.Bounds == content.ClientRectangle;
-                        outcome = e.IsSuccess && layoutFits && core.DocumentTitle.StartsWith("Lifemap", StringComparison.Ordinal) ? 0 : 1;
+                        outcome = layoutFits && core.DocumentTitle.StartsWith("Lifemap", StringComparison.Ordinal) ? 0 : 1;
                         window.Close();
-                    }
-                    else if (!e.IsSuccess)
-                    {
-                        ShowFailure("Der Kalender konnte nicht geladen werden.");
                     }
                 };
                 online.Enabled = local.Enabled = true;
@@ -188,14 +266,20 @@ internal static class Program
             }
             catch (Exception e)
             {
-                ShowFailure(e is TimeoutException
-                    ? "LifeMap hat beim Start zu lange gebraucht."
-                    : e.Message);
+                var reason = e is TimeoutException ? "LifeMap hat beim Start zu lange gebraucht." : e.Message;
+                if (serverReady) RetryDisplay(reason);
+                else ShowFailure(reason);
             }
         }
 
-        navigationTimer.Tick += (_, _) => ShowFailure("Der Kalender hat beim Laden zu lange gebraucht.");
-        retry.Click += async (_, _) => await OpenAsync();
+        navigationTimer.Tick += (_, _) => RetryDisplay("Der Kalender hat beim Laden zu lange gebraucht.");
+        retryTimer.Tick += async (_, _) =>
+        {
+            retryTimer.Stop();
+            if (!window.IsDisposed) await OpenAsync();
+        };
+        retry.Click += async (_, _) => { startupAttempt = 0; await OpenAsync(); };
+        fallback.Click += (_, _) => OpenLink(Home.AbsoluteUri);
         window.Shown += async (_, _) => await OpenAsync();
         Application.Run(window);
         return outcome;
@@ -208,6 +292,23 @@ internal static class Program
             if (File.Exists(Path.Combine(folder.FullName, "Start-Lifemap.ps1"))) return folder.FullName;
         }
         throw new InvalidOperationException("Die Startdatei von LifeMap fehlt.");
+    }
+
+    private static async Task<bool> WaitForCalendarAsync(CoreWebView2 core)
+    {
+        var timer = Stopwatch.StartNew();
+        var timeout = TimeSpan.FromSeconds(14);
+        while (timer.Elapsed < timeout)
+        {
+            var remaining = timeout - timer.Elapsed;
+            if (remaining <= TimeSpan.Zero) break;
+            var ready = await core.ExecuteScriptAsync(
+                "Boolean(document.querySelector('[data-desktop-ready=true], .calendar-workspace .timeline-scroll, .calendar-workspace .calendar-overview-large'))")
+                .WaitAsync(remaining);
+            if (ready == "true") return true;
+            await Task.Delay(250);
+        }
+        return false;
     }
 
     private static async Task EnsureServerAsync(string project)
@@ -226,7 +327,14 @@ internal static class Program
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("LifeMap konnte nicht gestartet werden.");
         var errorTask = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(155));
+        try { await process.WaitForExitAsync(deadline.Token); }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(); }
+            catch (InvalidOperationException) { }
+            throw new TimeoutException("Der lokale LifeMap-Dienst hat nicht rechtzeitig geantwortet.");
+        }
         var error = await errorTask;
         if (process.ExitCode == 0) return;
 
