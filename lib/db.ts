@@ -1,4 +1,5 @@
 import { validNoteRuns } from "./note-format.ts";
+import { templateSettings } from "./task-templates.ts";
 import { DatabaseSync } from "node:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
@@ -84,6 +85,8 @@ CREATE TABLE IF NOT EXISTS CalendarSubscription (id INTEGER PRIMARY KEY CHECK(id
 CREATE TABLE IF NOT EXISTS AppointmentReminderProfile (id INTEGER PRIMARY KEY CHECK(id=1), email TEXT NOT NULL DEFAULT '', emailEnabled INTEGER NOT NULL DEFAULT 1, defaultMinutes INTEGER NOT NULL DEFAULT 0, zone TEXT NOT NULL DEFAULT 'UTC', seenAt INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS AppointmentReminderState (todoId TEXT NOT NULL REFERENCES Todo(id) ON DELETE CASCADE, due INTEGER NOT NULL, shown INTEGER NOT NULL DEFAULT 0, dismissed INTEGER NOT NULL DEFAULT 0, mailed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(todoId,due));
 CREATE INDEX IF NOT EXISTS todo_day ON Todo(userId, plannedDate, position);
+CREATE TABLE IF NOT EXISTS AppointmentTemplateHistory (id TEXT PRIMARY KEY, title TEXT NOT NULL, createdAt TEXT NOT NULL, seriesId TEXT NOT NULL, settings TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS appointment_template_created ON AppointmentTemplateHistory(createdAt);
 CREATE INDEX IF NOT EXISTS calendar_start ON CalendarEvent(start);
 `);
 // Additive migration preserves existing calendars and tasks.
@@ -199,6 +202,13 @@ export function getTodos(): Todo[] {
     };
   });
 }
+export function rememberAppointmentTemplate(t:Todo) {
+  if(!t.plannedDate || t.tags.includes("stored"))return;
+  db.prepare(`INSERT INTO AppointmentTemplateHistory(id,title,createdAt,seriesId,settings) VALUES(?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title,seriesId=excluded.seriesId,settings=excluded.settings`)
+    .run(t.id,t.title,new Date(t.createdAt).toISOString(),t.seriesId || "",JSON.stringify(templateSettings(t)));
+}
+
 export function putTodo(t: Todo) {
   db.prepare(
     `INSERT INTO Todo (id,userId,title,description,notes,done,priority,plannedDate,time,deadline,duration,position,createdAt,color,reminder,seriesId,location,travelBefore,travelAfter,travelMode,descriptionRuns) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -226,6 +236,7 @@ export function putTodo(t: Todo) {
     t.travelMode || "",
     JSON.stringify(validNoteRuns(t.descriptionRuns,t.description) || []),
   );
+  rememberAppointmentTemplate(t);
   db.prepare("DELETE FROM Subtask WHERE todoId = ?").run(t.id);
   t.subtasks.forEach((s, i) =>
     db

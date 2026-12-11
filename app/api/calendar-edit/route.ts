@@ -46,8 +46,23 @@ function recurringMembers(event:CalendarEvent,kind:"title"|"series"|"weekday",zo
   return {key,members};
 }
 export const GET=accountRoute(async(request)=>{
-  const id=new URL(request.url).searchParams.get("id")||"";
+  const search=new URL(request.url).searchParams;
+  const id=search.get("id")||"";
   if(id==="lifemap")return Response.json(nativeCalendarData());
+  const eventId=search.get("eventId");
+  if(eventId){
+    const event=db.prepare("SELECT e.* FROM CalendarEvent e JOIN CalendarConnection c ON c.id=e.connectionId WHERE e.id=? AND c.id=? AND c.userId=?").get(eventId,id,USER);
+    if(!event)return errorResponse(new Error("Termin nicht gefunden."),404);
+    if(event.seriesId)return Response.json({scope:"series"});
+    try {
+      recurringMembers({...event,allDay:!!event.allDay} as CalendarEvent,"weekday",text(search.get("timeZone"),80));
+      return Response.json({scope:"weekday"});
+    }catch(error){
+      if(error instanceof Error && ["Keine weiteren passenden Termine gefunden.","Diese Terminserie wurde nicht gefunden."].includes(error.message))
+        return Response.json({scope:null});
+      throw error;
+    }
+  }
   return Response.json({
     rules:db.prepare("SELECT r.* FROM CalendarRule r JOIN CalendarConnection c ON c.id=r.connectionId WHERE c.id=? AND c.userId=? ORDER BY r.kind,r.label").all(id,USER),
     types:db.prepare("SELECT e.title,COUNT(*) AS count FROM CalendarEvent e JOIN CalendarConnection c ON c.id=e.connectionId WHERE c.id=? AND c.userId=? GROUP BY e.title ORDER BY e.title COLLATE NOCASE").all(id,USER),

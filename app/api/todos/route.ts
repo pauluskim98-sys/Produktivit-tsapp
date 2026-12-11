@@ -9,6 +9,7 @@ import {
   db,
   getTodos,
   putTodo,
+  rememberAppointmentTemplate,
   transaction,
   USER,
   getMessages,
@@ -74,11 +75,14 @@ async function handlePost(request: Request) {
                 )
                   addMessage(c.id, m.role as "user" | "assistant", m.content);
               }
-          } else
+          } else {
+            const previous=todos.find(todo=>todo.id===c.id);
+            if(previous)rememberAppointmentTemplate(previous);
             db.prepare("DELETE FROM Todo WHERE id=? AND userId=?").run(
               c.id,
               USER,
             );
+          }
         }
       });
       return Response.json({ todos: getTodos(), deletedMany });
@@ -184,11 +188,13 @@ async function handlePost(request: Request) {
         messages: getMessages(t.id),
       }));
       transaction(() => {
-        for (const t of affected)
+        for (const t of affected) {
+          rememberAppointmentTemplate(t);
           db.prepare("DELETE FROM Todo WHERE id=? AND userId=?").run(
             t.id,
             USER,
           );
+        }
       });
       return Response.json({ todos: getTodos(), deletedMany });
     } else if (body.action === "delete") {
@@ -199,10 +205,10 @@ async function handlePost(request: Request) {
           { status: 404 },
         );
       const messages = getMessages(todo.id);
-      db.prepare("DELETE FROM Todo WHERE id = ? AND userId = ?").run(
-        todo.id,
-        USER,
-      );
+      transaction(()=>{
+        rememberAppointmentTemplate(todo);
+        db.prepare("DELETE FROM Todo WHERE id = ? AND userId = ?").run(todo.id,USER);
+      });
       return Response.json({ todos: getTodos(), deleted: todo, messages });
     } else if (body.action === "restore") {
       const todo = validTodo(body.todo);

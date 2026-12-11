@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyTaskTemplate, templateSettings } from "../lib/task-templates.ts";
+import { appointmentTemplates, applyTaskTemplate, templateSettings } from "../lib/task-templates.ts";
 import { TASK_COLORS, TASK_COLOR_FAMILIES, TASK_COLOR_HEX, taskColorFamily, taskColorForKey, taskColorVariants } from "../lib/task-colors.ts";
 import { validTodo } from "../lib/validation.ts";
 import type { Todo } from "../lib/types.ts";
@@ -33,6 +33,32 @@ test("templates discard instance identity and notepad placement", () => {
   assert.equal(saved.id, undefined);
   assert.equal(saved.done, undefined);
   assert.deepEqual(saved.tags, ["c:learning"]);
+});
+
+test("appointment suggestions count the last 14 days, retain two months, and count a series once",()=>{
+  const rows=[
+    {id:"1",title:"Lernen",createdAt:"2026-12-01T10:00:00Z",settings:{description:"alt"}},
+    {id:"2",title:"lernen",createdAt:"2026-12-02T10:00:00Z",settings:{description:"zuletzt"}},
+    {id:"3",title:"Laufen",createdAt:"2026-12-08T10:00:00Z",seriesId:"sport",settings:{}},
+    {id:"4",title:"Laufen",createdAt:"2026-12-08T10:00:00Z",seriesId:"sport",settings:{}},
+    {id:"5",title:"Lektion",createdAt:"2026-10-12T10:00:00Z",settings:{}},
+    {id:"6",title:"Alt",createdAt:"2026-10-10T10:00:00Z",settings:{}},
+  ];
+  const suggestions=appointmentTemplates(rows,new Date("2026-12-11T12:00:00Z"));
+  assert.deepEqual(suggestions.map(row=>[row.title,row.uses]),[["lernen",2],["Laufen",1],["Lektion",0]]);
+  assert.equal(suggestions[0].settings?.description,"zuletzt");
+  assert.equal(suggestions[0].category,"");
+});
+
+test("appointment suggestions retain the new date and time but copy duration and details",()=>{
+  const result=applyTaskTemplate(task,{category:"",title:"Lernen",uses:2,source:"appointment",
+    settings:{...settings,deadline:"2026-10-02"}},true);
+  assert.equal(result.plannedDate,task.plannedDate);
+  assert.equal(result.time,task.time);
+  assert.equal(result.deadline,task.deadline);
+  assert.equal(result.duration,90);
+  assert.equal(result.description,settings.description);
+  assert.deepEqual(result.tags,[]);
 });
 
 test("appointment color families keep number shortcuts and save their shades", () => {

@@ -2411,6 +2411,10 @@ code {
   font-size: 9px;
   line-height: 11px;
 }
+.timed-task:not(:hover) .calendar-time-caption:not([data-changing]),
+.imported-timed-event:not(:hover) .calendar-time-caption:not([data-changing]) {
+  visibility: hidden;
+}
 .calendar-time-caption[data-changing] {
   font-weight: 700;
   max-width: none;
@@ -2419,8 +2423,8 @@ code {
   border-radius: 3px;
   padding: 0 3px;
 }
-.timed-task .timed-main { padding-top: 12px; }
-.imported-timed-event .imported-event-title { top: 12px; }
+.timed-task:is(:hover,.is-resizing) .timed-main { padding-top: 12px; }
+.imported-timed-event:is(:hover,:has([data-changing])) .imported-event-title { top: 12px; }
 .timed-event {
   display: flex;
   flex-direction: column;

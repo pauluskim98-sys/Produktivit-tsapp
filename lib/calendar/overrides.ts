@@ -56,6 +56,16 @@ export function hasMatchingCalendarWeekday(events: CalendarEvent[], event: Calen
     return candidate?.key===reference.key && candidate.date!==reference.date;
   });
 }
+export async function resolveImportedSeries(event:CalendarEvent,events:CalendarEvent[],zone:string):Promise<"series"|"weekday"|null> {
+  if(event.seriesId)return "series";
+  if(hasMatchingCalendarWeekday(events,event,zone))return "weekday";
+  const query=new URLSearchParams({id:event.connectionId,eventId:event.id,timeZone:zone});
+  const response=await fetch("/api/calendar-edit?"+query,{cache:"no-store"});
+  if(!response.ok)throw Error("Die Terminserie konnte nicht geprüft werden.");
+  const {scope}=await response.json();
+  return scope==="series" || scope==="weekday" ? scope : null;
+}
+
 export function applyCalendarRules(events:CalendarEvent[], rules:CalendarRule[]) {
   const byCalendar=new Map<string,CalendarRule[]>();
   for(const rule of rules) {const list=byCalendar.get(rule.connectionId)||[]; list.push(rule);byCalendar.set(rule.connectionId,list);}

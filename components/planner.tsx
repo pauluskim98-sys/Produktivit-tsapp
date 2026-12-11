@@ -22,7 +22,7 @@ import { RepeatPicker, RepeatDays, RepeatInterval, RepeatWeeks } from "./repeat-
 import type { CalendarZone } from "@/lib/calendar-zones";
 import { parseQuadrant } from "@/lib/eisenhower";
 import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
-import { hasMatchingCalendarWeekday, nativeCalendarDefaults, nativeGroupColor, type NativeCalendarConfig } from "@/lib/calendar/overrides";
+import { calendarWeekdayKey, hasMatchingCalendarWeekday, nativeCalendarDefaults, nativeGroupColor, resolveImportedSeries, type NativeCalendarConfig } from "@/lib/calendar/overrides";
 import { moveImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
@@ -1475,6 +1475,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   const lastCalendarClick=useRef<{x:number;y:number}>(null);
   const [seriesQuestion, setSeriesQuestion] = useState<{
     title: string;
+    deleting: boolean;
+    multiple: boolean;
     anchor: {x:number;y:number}|null;
     resolve: (all: boolean | null) => void;
   } | null>(null);
@@ -1494,9 +1496,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   useDialog(!!deleteSeries,"calendar-delete-scope");
   const seriesPanel=useAnchoredCalendarPanel(seriesQuestion?.anchor);
   const deleteSeriesPanel=useAnchoredCalendarPanel(deleteSeries ? lastCalendarClick.current : null);
-  const askSeries = (title: string) =>
+  const askSeries = (title: string,deleting=false,multiple=false) =>
     new Promise<boolean | null>((resolve) =>
-      setSeriesQuestion({ title, resolve, anchor:lastCalendarClick.current }),
+      setSeriesQuestion({ title, deleting, multiple, resolve, anchor:lastCalendarClick.current }),
     );
   const mutate = async (body: unknown, ask = true) => {
     if (ask) {
@@ -1535,6 +1537,17 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       const expanded = new Map(updates.map((t) => [t.id, t]));
       const asked = new Set<string>();
       let scopeAsked = false;
+      const deleted=new Set(command.action==="batch"?command.changes?.filter(c=>c.before===null).map(c=>c.id):[]);
+      for(const id of [...deleted]){
+        const source=state.todos.find(todo=>todo.id===id);
+        if(!source?.seriesId || asked.has(source.seriesId))continue;
+        asked.add(source.seriesId);
+        scopeAsked=true;
+        const chain=state.todos.filter(todo=>todo.seriesId===source.seriesId);
+        const all=await askSeries(source.title,true,chain.filter(todo=>deleted.has(todo.id)).length>1);
+        if(all===null)throw new Error("Löschen abgebrochen.");
+        if(all)for(const todo of chain)deleted.add(todo.id);
+      }
       for (const edited of updates) {
         const source = state.todos.find((t) => t.id === edited.id);
         if (
@@ -1544,7 +1557,6 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         )
           continue;
         const chain = state.todos.filter((t) => t.seriesId === source.seriesId);
-        if (chain.length < 2) continue;
         asked.add(source.seriesId);
         scopeAsked = true;
         const all = await askSeries(source.title);
@@ -1556,11 +1568,11 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       if (scopeAsked)
         body = {
           action: "batch",
-          changes: [...expanded.values()].map((t) => ({
+          changes: [...[...expanded.values()].filter(todo=>!deleted.has(todo.id)).map((t) => ({
             id: t.id,
             before: t,
             after: state.todos.find((x) => x.id === t.id) || null,
-          })),
+          })),...[...deleted].map(id=>({id,before:null,after:state.todos.find(todo=>todo.id===id) || null}))],
         };
     }
     if (lock.current)
@@ -1668,10 +1680,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     }
   };
   const remove = async (todo: Todo) => {
-    if (
-      todo.seriesId &&
-      state.todos.filter((t) => t.seriesId === todo.seriesId).length > 1
-    ) {
+    if (todo.seriesId) {
       setDeleteSeries(todo);
       return;
     }
@@ -1722,13 +1731,13 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   };
   const rescheduleImported=async(event:CalendarEvent,details:EventSchedule)=>{
     if(event.start===details.start && event.end===details.end && event.allDay===details.allDay)return;
-    if(event.seriesId || hasMatchingCalendarWeekday(state.events,event,calendarTimeZone)){
-      setCalendarDeleteOnly(false);
-      setCalendarScheduleDraft({id:event.id,schedule:details});
-      setCalendarEventEdit(event);
-      return;
-    }
     try {
+      if(await resolveImportedSeries(event,state.events,calendarTimeZone)){
+        setCalendarDeleteOnly(false);
+        setCalendarScheduleDraft({id:event.id,schedule:details});
+        setCalendarEventEdit(event);
+        return;
+      }
       await api("/api/calendar-edit",{action:"event",id:event.connectionId,eventId:event.id,details});
       setState(current=>({...current,events:current.events.map(item=>item.id===event.id?{...item,...details}:item)}));
       setToast({text:"Importierter Termin geändert"});
@@ -1806,10 +1815,20 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   const deleteGroup = async (ids = selectedIds) => {
     const events = state.events.filter((event) => ids.includes(event.id));
     const taskIds = state.todos.filter((todo) => ids.includes(todo.id)).map((todo) => todo.id);
-    if (events.length===1 && ids.length===1 && (events[0].seriesId || hasMatchingCalendarWeekday(state.events,events[0],calendarTimeZone))) {
+    const imported=await Promise.all(events.map(async event=>({event,scope:await resolveImportedSeries(event,state.events,calendarTimeZone)})));
+    if (imported.length===1 && ids.length===1 && imported[0].scope) {
       setCalendarDeleteOnly(true);
       setCalendarEventEdit(events[0]);
       return;
+    }
+    const importedGroups=new Map<string,boolean>();
+    const groupKey=(event:CalendarEvent)=>JSON.stringify([event.connectionId,event.seriesId || calendarWeekdayKey(event,calendarTimeZone)?.key]);
+    for(const {event,scope} of imported){
+      if(!scope || importedGroups.has(groupKey(event)))continue;
+      const key=groupKey(event);
+      const all=await askSeries(event.title,true,imported.filter(item=>item.scope && groupKey(item.event)===key).length>1);
+      if(all===null)return;
+      importedGroups.set(key,all);
     }
     const noteTabsToClose=ids.filter(id=>id.startsWith("note-tab:")).map(id=>id.slice(9));
     const noteKeys=new Set(noteTabsToClose.filter(key=>!!notebookFolder(key)).flatMap(key=>
@@ -1837,7 +1856,14 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       await api("/api/life",{...life,hidden:[...life.hidden,...categoryIds.filter(id=>visible.has(id))]});
       window.dispatchEvent(new Event("raum-life-changed"));
     }
-    for (const event of events) await api("/api/calendar-edit", {action:"event",id:event.connectionId,eventId:event.id,scope:"event",hidden:true});
+    const deletedGroups=new Set<string>();
+    for(const {event,scope} of imported){
+      const key=groupKey(event);
+      const all=scope && importedGroups.get(key);
+      if(all && deletedGroups.has(key))continue;
+      await api("/api/calendar-edit",{action:"event",id:event.connectionId,eventId:event.id,scope:all?scope:"event",timeZone:calendarTimeZone,hidden:true});
+      if(all)deletedGroups.add(key);
+    }
     if (events.length) {
       setCalendarEventEdit(null);
       await load();
@@ -3285,6 +3311,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               const dates=repeatDates(draft.plannedDate,recurrence.days,recurrence.weeks,recurrence.interval).filter((day)=>!existing.has(day));
               const source={...draft,seriesId};
               if(!dates.length){await save(source);return;}
+              if(draft.seriesId && changedTaskFields(current,draft).length)await save(source);
               const todos=dates.map((day)=>({...source,id:crypto.randomUUID(),plannedDate:day,
                 subtasks:source.subtasks.map((item)=>({...item,id:crypto.randomUUID()})),
               }));
@@ -3366,7 +3393,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             const todos = dates.map((day,index) => ({
               ...draft,
               id: index===0 ? draft.id : crypto.randomUUID(),
-              seriesId: dates.length > 1 ? draft.id : "",
+              seriesId: recurrence || dates.length > 1 ? draft.id : "",
               plannedDate: day,
               tags:dates.length>1?draft.tags.filter((tag)=>tag!=="auto:day"):draft.tags,
               subtasks: draft.subtasks.map((t) => ({
@@ -3492,7 +3519,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             >
               <X size={18} />
             </button>
-            <h3>Änderung übernehmen für …</h3>
+            <h3>{seriesQuestion.deleting?"Welche Termine löschen?":"Änderung übernehmen für …"}</h3>
             <p>{seriesQuestion.title}</p>
             {[false, true].map((all) => (
               <button
@@ -3504,7 +3531,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                   setSeriesQuestion(null);
                 }}
               >
-                {all ? "Alle wiederholten Termine" : "Nur diesen Termin"}
+                {all ? "Alle wiederholten Termine" : seriesQuestion.multiple?"Nur ausgewählte Termine":"Nur diesen Termin"}
               </button>
             ))}
           </section>
@@ -3541,8 +3568,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             <p>{deleteSeries.title}</p>
             {[
               ["one", "Nur diesen Termin"],
-              ["following", "Diesen und alle folgenden"],
-              ["all", "Die ganze Gruppe"],
+              ["all", "Alle wiederholten Termine"],
             ].map(([scope, label]) => (
               <button
                 key={scope}
@@ -3892,15 +3918,15 @@ function Detail({
   const [reminderOpen,setReminderOpen]=useState(false);
   useEffect(()=>{
     let live=true;
-    void Promise.all([fetch("/api/task-templates").then(r=>r.ok?r.json():[]),fetch("/api/life").then(r=>r.ok?r.json():null)])
+    void Promise.all([fetch("/api/task-templates?source=appointments").then(r=>r.ok?r.json():[]),fetch("/api/life").then(r=>r.ok?r.json():null)])
       .then(([rows,life])=>{if(live){setTemplateRows(rows);setTemplateLife(life);}}).catch(()=>{});
     return()=>{live=false;};
   },[]);
   const categoryTabs=(templateLife?lifeTabs(templateLife):baseLifeTabs).filter(([id])=>!["weather","goals","todo"].includes(id));
   const chosenCategories=draft.tags.filter(tag=>tag.startsWith("c:")).map(tag=>tag.slice(2));
   const matchingCategories=categoryTabs.filter(([id,name])=>!chosenCategories.includes(id)&&name.toLocaleLowerCase("de").includes(categoryQuery.trim().toLocaleLowerCase("de"))).slice(0,8);
-  const choices=templateRows.filter(row=>(!chosenCategories.length||chosenCategories.includes(row.category)) && row.title.toLocaleLowerCase("de").includes(draft.title.trim().toLocaleLowerCase("de")))
-    .filter((row,index,all)=>all.findIndex(item=>item.title===row.title&&item.category===row.category)===index).slice(0,draft.title.trim()?12:24);
+  const query=draft.title.trim().toLocaleLowerCase("de");
+  const choices=templateRows.filter(row=>row.title.toLocaleLowerCase("de").startsWith(query));
   const visibleChoices=isNew && titleChoicesOpen && chosenTemplate!==draft.title ? choices : [];
   useEffect(()=>{
     if(titleIndex>=0)document.querySelectorAll("#task-template-options [role=option]")[titleIndex]?.scrollIntoView({block:"nearest"});

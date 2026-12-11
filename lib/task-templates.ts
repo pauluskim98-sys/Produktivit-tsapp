@@ -5,7 +5,47 @@ export type TaskTemplate = {
   title: string;
   uses: number;
   settings?: Partial<Todo> | null;
+  source?: "appointment";
 };
+
+export type AppointmentTemplateSnapshot = {
+  id:string;
+  seriesId?:string;
+  title:string;
+  createdAt:string;
+  settings:Partial<Todo>;
+};
+
+export function appointmentTemplateCutoff(now:Date) {
+  const date=new Date(now);
+  const day=date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth()-2);
+  date.setDate(Math.min(day,new Date(date.getFullYear(),date.getMonth()+1,0).getDate()));
+  return date;
+}
+
+export function appointmentTemplates(items:readonly AppointmentTemplateSnapshot[],now=new Date()):TaskTemplate[] {
+  const oldest=appointmentTemplateCutoff(now).valueOf();
+  const recent=new Date(now);
+  recent.setDate(recent.getDate()-14);
+  const titles=new Map<string,{ latest:AppointmentTemplateSnapshot; stamp:number; recent:Set<string> }>();
+  for(const item of items){
+    const stamp=Date.parse(item.createdAt);
+    if(!Number.isFinite(stamp) || stamp<oldest || stamp>now.valueOf())continue;
+    const key=item.title.trim().toLocaleLowerCase("de");
+    if(!key)continue;
+    const current=titles.get(key) ?? {latest:item,stamp,recent:new Set<string>()};
+    if(stamp>current.stamp){current.latest=item;current.stamp=stamp;}
+    if(stamp>=recent.valueOf())current.recent.add(item.seriesId || item.id);
+    titles.set(key,current);
+  }
+  return [...titles.values()].sort((a,b)=>b.recent.size-a.recent.size || b.stamp-a.stamp ||
+    a.latest.title.localeCompare(b.latest.title,"de")).map(({latest,recent})=>({
+    category:latest.settings.tags?.find(tag=>tag.startsWith("c:"))?.slice(2) ?? "",
+    title:latest.title,uses:recent.size,settings:latest.settings,source:"appointment",
+  }));
+}
 
 export function templateSettings(todo: Todo): Partial<Todo> {
   return {
@@ -31,7 +71,7 @@ export function templateSettings(todo: Todo): Partial<Todo> {
 
 export function applyTaskTemplate(current: Todo, template: TaskTemplate, preserveSlot: boolean): Todo {
   const settings = template.settings ?? {};
-  const categories = [...new Set([...current.tags, ...(settings.tags ?? []), "c:" + template.category])];
+  const categories = [...new Set([...current.tags, ...(settings.tags ?? []), ...(template.category?["c:"+template.category]:[])])];
   return {
     ...current,
     ...settings,
@@ -43,6 +83,7 @@ export function applyTaskTemplate(current: Todo, template: TaskTemplate, preserv
     title: template.title,
     tags: categories,
     subtasks: settings.subtasks?.map(task => ({ ...task, id: crypto.randomUUID(), done: false })) ?? current.subtasks,
-    ...(preserveSlot ? { plannedDate: current.plannedDate, time: current.time, duration: current.duration ?? settings.duration ?? null } : {}),
+    ...(template.source==="appointment" ? {plannedDate:current.plannedDate,time:current.time,deadline:current.deadline} :
+      preserveSlot ? { plannedDate: current.plannedDate, time: current.time, duration: current.duration ?? settings.duration ?? null } : {}),
   };
 }

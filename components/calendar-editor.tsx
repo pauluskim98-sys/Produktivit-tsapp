@@ -2,7 +2,7 @@
 import ColorSwatches from "@/components/color-swatches";
 import { useEffect, useState } from "react";
 import type { CalendarConnection, CalendarEvent } from "@/lib/types";
-import type { CalendarRule } from "@/lib/calendar/overrides";
+import { resolveImportedSeries, type CalendarRule } from "@/lib/calendar/overrides";
 import { useAnchoredCalendarPanel } from "./use-anchored-calendar-panel";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
 import { useDialog } from "./use-dialog";
@@ -55,7 +55,20 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const [deleteScope,setDeleteScope]=useState<"event"|"series"|"weekday">("event");
   const [choiceAnchor,setChoiceAnchor]=useState(()=>deleteOnly || pendingSchedule ? getAnchor?.() : null);
   const panel=useAnchoredCalendarPanel(confirming || deleting ? choiceAnchor : null);
-  const relatedScope=event.seriesId?"series":matchesWeekday?"weekday":null;
+  const [verifiedScope,setVerifiedScope]=useState<"series"|"weekday"|null>();
+  const [scopeAttempt,setScopeAttempt]=useState(0);
+  const relatedScope=event.seriesId?"series":matchesWeekday?"weekday":verifiedScope;
+  useEffect(()=>{
+    if(event.seriesId || matchesWeekday)return;
+    let active=true;
+    void resolveImportedSeries(event,[],timeZone).then(scope=>{
+      if(!active)return;
+      setVerifiedScope(scope);
+      if(!scope)setConfirming(false);
+    })
+      .catch(error=>{if(active)setError(error.message);});
+    return ()=>{active=false;};
+  },[event,matchesWeekday,timeZone,scopeAttempt]);
   const relatedLabel=relatedScope==="series"?"Alle Termine dieser Serie":"Gleichnamige Termine am selben Wochentag zur selben Uhrzeit";
   const dateTime=(stamp:string)=>{
     const date=new Date(stamp);
@@ -72,7 +85,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const changedColor=color!==originalColor;
   useDialog(true,`imported:${event.id}`);
   async function apply(hidden:boolean,target:"event"|"series"|"weekday"="event"){
-    if(busy)return;
+    if(busy || relatedScope===undefined)return;
     setBusy(true);setError("");
     try {
       const details=hidden || !changedDetails ? undefined : readEventDetails({
@@ -86,7 +99,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
     }catch(e){setError((e as Error).message);}finally{setBusy(false);}
   }
   function submitEdit(){
-    if(busy)return;
+    if(busy || relatedScope===undefined)return;
     if(!title.trim()){setError("Bitte einen Titel eingeben.");return;}
     setError("");
     if(!changedDetails && !changedTitle && !changedColor){onClose();return;}
@@ -102,6 +115,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
     <div className="modal-heading"><h2>{deleting?"Termin entfernen":confirming?"Terminserie bearbeiten":"Termin bearbeiten"}</h2><button type="button" data-close aria-label={confirming?"Zurück zur Bearbeitung":"Schließen"} onClick={dismiss}>×</button></div>
     {deleting && <p><strong>{event.title}</strong></p>}
     <p>{connection?.name} · {event.allDay ? event.start.slice(0,10) : new Date(event.start).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"})}</p>
+    {relatedScope===undefined && (error?<button type="button" onClick={()=>{setError("");setScopeAttempt(value=>value+1);}}>Serie erneut prüfen</button>:<p role="status">Terminserie wird geprüft …</p>)}
     {!deleting && !confirming && <form onSubmit={(e)=>{e.preventDefault();submitEdit();}}>
       <label>Titel <input data-title-field required maxLength={300} value={title} onChange={(e)=>setTitle(e.target.value)}/></label>
       <label><input type="checkbox" checked={allDay} onChange={event=>{
@@ -113,7 +127,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
       <label>Ort <input value={location} maxLength={500} onChange={event=>setLocation(event.target.value)}/></label>
       <label>Beschreibung <textarea value={description} maxLength={10000} onChange={event=>setDescription(event.target.value)}/></label>
       <label>Farbe <ColorSwatches name="calendar-editor-1" value={color} onChange={(e)=>setColor(e.target.value)} /></label>
-      <button disabled={busy}>Speichern</button><button type="button" disabled={busy} onClick={()=>{setChoiceAnchor(getAnchor?.());setDeleteScope("event");setDeleting(true);}}>Aus Lifemap entfernen</button>
+      <button disabled={busy || relatedScope===undefined}>Speichern</button><button type="button" disabled={busy || relatedScope===undefined} onClick={()=>{setChoiceAnchor(getAnchor?.());setDeleteScope("event");setDeleting(true);}}>Aus Lifemap entfernen</button>
     </form>}
     {confirming && relatedScope && <form className="calendar-event-choices" onSubmit={event=>{event.preventDefault();void apply(false,scope);}}>
       <fieldset disabled={busy}>
@@ -140,7 +154,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
           <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
         </label>)}
       </fieldset>}
-      <button type="submit" disabled={busy} autoFocus={!relatedScope}>Entfernen</button>
+      <button type="submit" disabled={busy || relatedScope===undefined} autoFocus={relatedScope===null}>Entfernen</button>
       <button type="button" disabled={busy} onClick={()=>deleteOnly?onClose():setDeleting(false)}>Abbrechen</button>
     </form>}
     {error && <p role="alert">{error}</p>}

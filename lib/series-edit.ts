@@ -3,6 +3,7 @@ import { addDays, dateKey, parseDate } from "./dates.ts";
 const fields = [
   "title",
   "description",
+  "descriptionRuns",
   "notes",
   "done",
   "priority",
