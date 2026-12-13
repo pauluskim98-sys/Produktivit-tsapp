@@ -1,5 +1,5 @@
 "use client";
-import { addChecklistBoxAtCaret, finishChecklistLine, sliceNoteRuns, withoutChecklistBox } from "@/lib/note-format";
+import { addChecklistBoxAtCaret, finishChecklistLine, splitNotebookLine, sliceNoteRuns, withoutChecklistBox } from "@/lib/note-format";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
 import NotebookAddRow from "./notebook-add-row";
 import NotebookPicture, { isNotePicture, noteAttachment, type NotePicture } from "./notebook-picture";
@@ -35,6 +35,56 @@ export function withoutNotebookLines(value:string,noteDate:string,ids:string[]){
   });
   return prefix+JSON.stringify(remaining.length?remaining:[blank()]);
 }
+
+export type ChecklistDrop = {key:string; index:number};
+export type NotebookChecklistSource = {
+  getText:()=>string;
+  flush:()=>Promise<boolean>;
+  todoMode:boolean;
+  heading?:string;
+  titled:boolean;
+};
+export function moveNotebookChecklist(
+  sources: Map<string,NotebookChecklistSource>, ids:string[], target:ChecklistDrop,
+){
+  const selection=new Set(ids);
+  const items: Line[]=[];
+  const selectedRows=new Map<string,Set<number>>();
+  const originals=new Map<string,{value:string;lines:Line[];heading:number}>();
+  for (const [key,source] of sources) {
+    if(key!==target.key && !ids.some(id=>id.startsWith("note-checkbox:"+key+":")))continue;
+    const value=source.getText(), lines=readNoteLines(value);
+    const heading=columnHeadingIndex(lines,source.heading);
+    originals.set(key,{value,lines,heading});
+    lines.forEach((line,index)=>{
+      const isBox=line.box || (source.todoMode && !line.plain);
+      if(!selection.has(legacyNoteTodoId(key,index)) || !isBox || !line.text.trim() || line.done ||
+        index===heading || (source.titled && index===0) || line.taskId || line.picture || line.lesson || line.mood || noteAttachment(line.text))return;
+      selectedRows.set(key,(selectedRows.get(key) ?? new Set()).add(index));
+      items.push({...line,box:true,plain:undefined,columnHeading:undefined,heading:undefined,resizable:undefined,height:undefined});
+    });
+  }
+  if(!items.length || !originals.has(target.key))return null;
+  const changes=[];
+  let nextIds:string[]=[];
+  for(const [key,{value,lines,heading}] of originals) {
+    const selected=selectedRows.get(key) ?? new Set<number>();
+    if(key!==target.key && !selected.size)continue;
+    const retain=(line:Line,index:number)=>!selected.has(index) ? [line] :
+      line.heading || line.resizable || line.height ? [{...withoutChecklistBox(blank()),heading:line.heading,resizable:line.resizable,height:line.height}] : [];
+    const rows=lines.flatMap(retain);
+    if(key===target.key){
+      const index=Math.max(heading+1,Math.min(lines.length,target.index));
+      const position=lines.slice(0,index).flatMap(retain).length;
+      rows.splice(position,0,...items);
+      nextIds=items.map((_,offset)=>legacyNoteTodoId(key,position+offset));
+    }
+    const content=serializeNoteLines(rows);
+    if(content!==value)changes.push({date:key,before:value,content});
+  }
+  return {changes,ids:nextIds};
+}
+
 function LegacyTodoLine({id,line,noteDate,index,onToggle,onMove}:{id:string;line:Line;noteDate:string;index:number;onToggle:()=>void;onMove:(index:number)=>void}){
   const drag=useDraggable({id,data:{legacyTodo:{id,noteDate,index,title:line.text,done:!!line.done}}});
   const drop=useDroppable({id:`drop:${id}`,data:{kind:"legacy-note-row",noteDate,index,onMove,priority:true}});
@@ -104,7 +154,7 @@ export function noteWithTasks(value:string,todos:Todo[],titled=false) {
   const next=prefix+JSON.stringify([...lines,...todos.filter((todo)=>!lines.some((line)=>line.taskId===todo.id)).map((todo)=>({text:todo.title,box:false,taskId:todo.id}))]);
   if(next.length>10000)throw new Error("Die Notiz ist voll.");return next;
 }
-export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, beforeText, afterText }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; beforeText?:React.ReactNode; afterText?:React.ReactNode }) {
+export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, beforeText, afterText, onMoveChecklist }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; beforeText?:React.ReactNode; afterText?:React.ReactNode; onMoveChecklist?:(ids:string[],target:ChecklistDrop)=>void }) {
   const latest = useRef(value); latest.current = value;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -183,7 +233,6 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     document.addEventListener("pointerdown",deselect,true);
     return ()=>document.removeEventListener("pointerdown",deselect,true);
   },[selectedRow]);
-  const fields=useRef<(HTMLTextAreaElement|null)[]>([]);
   const lines=readNoteLines(value);
   const titleIndex=columnHeader ? columnHeadingIndex(lines,columnHeader.legacyTitle) : -1;
   if(todoMode) {
@@ -258,8 +307,71 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     window.addEventListener("pointercancel",cancel,options);
     window.addEventListener("blur",cancel,{signal:controller.signal});
   }
+  function startChecklistDrag(event:React.PointerEvent<HTMLDivElement>, row:HTMLElement) {
+    const scope=row.closest(".calendar-bottom-notes");
+    const id=row.dataset.taskId;
+    if(!onMoveChecklist || !scope || !id)return;
+    const grouped=row.classList.contains("group-selected");
+    if(grouped)event.preventDefault();
+    const ids=grouped ? Array.from(scope.querySelectorAll<HTMLElement>("[data-notebook-todo].group-selected[data-task-id]"),
+      item=>item.dataset.taskId!) : [id];
+    const startX=event.clientX,startY=event.clientY,pointer=event.pointerId;
+    rowDrag.current?.abort();
+    const drag=new AbortController();
+    rowDrag.current=drag;
+    let marker:HTMLElement|null=null,moved=false;
+    const clear=()=>{marker?.removeAttribute("data-checklist-drop");marker=null;};
+    const stop=()=>{clear();drag.abort();rowDrag.current=null;};
+    const options={signal:drag.signal,capture:true};
+    const locate=(x:number,y:number):ChecklistDrop|null=>{
+      clear();
+      const hit=document.elementFromPoint(x,y);
+      const note=hit?.closest<HTMLElement>("[data-checklist-destination]") ??
+        hit?.closest(".notebook-column")?.querySelector<HTMLElement>("[data-checklist-destination]");
+      if(!note || !scope.contains(note))return null;
+      const key=note.dataset.checklistDestination!;
+      if(hit?.closest(".notebook-column-head")){
+        marker=note.querySelector(".note-text-column") as HTMLElement|null;
+        if(marker)marker.dataset.checklistDrop="before";
+        return {key,index:0};
+      }
+      const destination=hit?.closest<HTMLElement>("[data-notebook-row-index]");
+      if(destination && note.contains(destination)) {
+        const bounds=destination.getBoundingClientRect();
+        const after=y>=bounds.top+bounds.height/2;
+        marker=destination;
+        marker.dataset.checklistDrop=after?"after":"before";
+        return {key,index:Number(destination.dataset.notebookRowIndex)+Number(after)};
+      }
+      marker=note.querySelector(".note-text-column") as HTMLElement|null;
+      if(marker)marker.dataset.checklistDrop="after";
+      return {key,index:Number.MAX_SAFE_INTEGER};
+    };
+    window.addEventListener("pointermove",move=>{
+      if(move.pointerId!==pointer || (!moved && Math.hypot(move.clientX-startX,move.clientY-startY)<5))return;
+      moved=true;
+      move.preventDefault();
+      move.stopPropagation();
+      window.getSelection()?.removeAllRanges();
+      locate(move.clientX,move.clientY);
+    },options);
+    window.addEventListener("pointerup",up=>{
+      if(up.pointerId!==pointer)return;
+      const target=moved ? locate(up.clientX,up.clientY) : null;
+      stop();
+      if(!moved)return;
+      up.preventDefault();
+      up.stopPropagation();
+      const suppress=(click:MouseEvent)=>{click.preventDefault();click.stopImmediatePropagation();};
+      window.addEventListener("click",suppress,{once:true,capture:true});
+      setTimeout(()=>window.removeEventListener("click",suppress,true),0);
+      if(target)onMoveChecklist(ids,target);
+    },options);
+    window.addEventListener("pointercancel",stop,options);
+    window.addEventListener("blur",stop,{signal:drag.signal});
+    drag.signal.addEventListener("abort",clear,{once:true});
+  }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
-  function insert(i:number, before:string, after:string) { commit([...lines.slice(0,i),{...lines[i],text:before},blank(after,lines[i].box),...lines.slice(i+1)]); requestAnimationFrame(()=>{fields.current[i+1]?.focus();fields.current[i+1]?.setSelectionRange(0,0);}); }
   function focusLine(index:number,atEnd=false,offset?:number) {
     requestAnimationFrame(()=>{
       const field=split.current?.querySelector<HTMLElement>(
@@ -348,37 +460,65 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     patch(index,withoutChecklistBox(lines[index]));
     focusLine(index);
   }
-  function handleChecklistKey(event:React.KeyboardEvent, index:number, start:number, end:number) {
+  function handleWritingKey(event:React.KeyboardEvent, index:number, start:number, end:number) {
     const line=lines[index];
-    if(event.nativeEvent.isComposing)return false;
+    if(event.nativeEvent.isComposing)return;
+    const takeOver=()=>{event.preventDefault();event.stopPropagation();};
     if(event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="x" && start===end && window.getSelection()?.isCollapsed!==false){
-      event.preventDefault();event.stopPropagation();
+      takeOver();
       const box=addChecklistBoxAtCaret(line,start);
       if(box){
         commit([...lines.slice(0,index),...box.rows,...lines.slice(index+1)]);
         focusLine(index+box.checkboxIndex,false,box.caret);
       }
-      return true;
+      return;
     }
-    const atStart=start===0 && end===0;
-    if(atStart && (event.key==="Backspace" || event.key==="Delete") && !line.box && !line.text &&
-      !line.heading && !line.resizable && !line.height && lines.length>1){
-      event.preventDefault();event.stopPropagation();
-      const previous=index>0 && index-1!==titleIndex;
-      deleteRow(index);
-      focusLine(previous?index-1:index,previous);
-      return true;
-    }
-    const remove=line.box && atStart && (event.key==="Backspace" || (event.key==="Delete" && !line.text));
-    const enter=(todoMode || line.box) && event.key==="Enter" && !event.shiftKey;
-    if(!remove && !enter)return false;
-    event.preventDefault();event.stopPropagation();
-    if(remove)removeBox(index);
-    else {
-      commit(finishChecklistLine(lines,index,start,end));
+    if(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)return;
+    if(event.key==="Enter"){
+      takeOver();
+      commit(todoMode || line.box ? finishChecklistLine(lines,index,start,end) : splitNotebookLine(lines,index,start,end));
       focusLine(index+1);
+      return;
     }
-    return true;
+    if(start!==end)return;
+    const atStart=start===0;
+    const atEnd=end===line.text.length;
+    if(line.box && atStart && (event.key==="Backspace" || (event.key==="Delete" && !line.text))){
+      takeOver();removeBox(index);
+      return;
+    }
+    const fieldAt=(row:number)=>split.current?.querySelector(
+      `[data-notebook-row-index="${row}"] :is(.rich-note-field,textarea)`
+    );
+    const editableRows=Array.from(split.current?.querySelectorAll<HTMLElement>("[data-notebook-row-index] :is(.rich-note-field,textarea)") ?? [])
+      .map(field=>Number(field.closest<HTMLElement>("[data-notebook-row-index]")?.dataset.notebookRowIndex));
+    const visibleIndex=editableRows.indexOf(index);
+    const previous=editableRows[visibleIndex-1],next=editableRows[visibleIndex+1];
+    const backward=event.key==="Backspace" && atStart;
+    const forward=event.key==="Delete" && atEnd;
+    if(backward || forward){
+      const firstIndex=backward?previous:index;
+      const secondIndex=backward?index:next;
+      const first=lines[firstIndex],second=lines[secondIndex];
+      if(!first || !second || !fieldAt(firstIndex) || !fieldAt(secondIndex) ||
+        second.heading || second.resizable || second.height)return;
+      takeOver();
+      const merged={
+        ...first,
+        ...(!first.text && !first.box && second.box ? {box:true,plain:undefined,flag:second.flag,done:second.done} : {}),
+        text:first.text+second.text,
+        runs:[...noteRuns(first),...noteRuns(second)],
+      };
+      if(lines.slice(firstIndex+1,secondIndex).some(row=>!row.done || !todoMode))return;
+      commit(lines.flatMap((row,position)=>position===firstIndex?[merged]:position===secondIndex?[]:[row]));
+      focusLine(firstIndex,false,first.text.length);
+      return;
+    }
+    const neighbor=event.key==="ArrowLeft" && atStart ? previous : event.key==="ArrowRight" && atEnd ? next : undefined;
+    if(neighbor!==undefined && fieldAt(neighbor)){
+      takeOver();
+      focusLine(neighbor,neighbor<index);
+    }
   }
   function handleCheckboxKey(event:React.KeyboardEvent, index:number){
     if(!["Backspace","Delete"].includes(event.key))return;
@@ -456,7 +596,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
         if(preferences && !line.taskId && (!line.box || !todoPanel)) {
           const content=<RichNoteLine text={line.text}
             runs={line.runs || ((line.size || line.bold || line.italic || line.color) ? [{text:line.text,size:line.size,bold:line.bold,italic:line.italic,color:line.color}] : undefined)}
-            label={`${label}, Zeile ${i+1}`} preferences={preferences} autoFocus={autoFocus && i===0} compact={compact || line.box}
+            label={`${label}, Zeile ${i+1}`} preferences={preferences} autoFocus={autoFocus && i===0} compact={compact}
             placeholder={line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":""}
             onMakeTodos={!line.box ? (start,end)=>{
               const runs=line.runs ?? [{text:line.text}];
@@ -481,13 +621,13 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
               commit(lines.map((item,index)=>item.box && rows.has(index)?{...item,flag}:item));
             } : undefined}
             onChange={(text,runs)=>patch(i,{text,runs})} onBlur={onBlur} onFiles={(files)=>void upload(files)}
-            onKeyDown={(event,start,end)=>{handleChecklistKey(event,i,start,end);}}/>;
+            onKeyDown={(event,start,end)=>{handleWritingKey(event,i,start,end);}}/>;
           if(!line.box)return content;
           return <div className="note-line" data-note-flag={line.flag}>
             <input className="note-before-checkbox" aria-label={`Vor dem Kästchen in Zeile ${i+1}`}
               tabIndex={-1} value="" onChange={()=>{}} onKeyDown={event=>moveBoxUp(event,i)}/>
             <input type="checkbox" aria-label={`Zeile ${i+1} abhaken`} checked={!!line.done}
-              onPointerDown={event=>beginRowDrag(event,i,true)}
+              onPointerDown={onMoveChecklist ? undefined : event=>beginRowDrag(event,i,true)}
               onChange={event=>{patch(i,{done:event.target.checked});if(todoMode)void onBlur();}}
               onKeyDown={event=>handleCheckboxKey(event,i)}/>
             {content}
@@ -504,13 +644,9 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           }}/>;
         return <div className="note-line" key={i} onContextMenu={(e)=>{e.preventDefault();e.stopPropagation();setMenu(menu===i?null:i);}}>
         {line.box && <input type="checkbox" aria-label={`Zeile ${i+1} abhaken`} checked={!!line.done} onChange={(e)=>{patch(i,{done:e.target.checked});if(todoMode)void onBlur();}} onKeyDown={event=>handleCheckboxKey(event,i)}/>}
-        <textarea autoFocus={autoFocus && i===0} ref={(el)=>{fields.current[i]=el;}} rows={1} aria-label={`${label}, Zeile ${i+1}`} value={line.text} placeholder={!line.text && (i===0 || todoPanel || todoMode) ? (line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":"") : ""} onBlur={onBlur}
+        <textarea autoFocus={autoFocus && i===0} rows={1} aria-label={`${label}, Zeile ${i+1}`} value={line.text} placeholder={!line.text && (i===0 || todoPanel || todoMode) ? (line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":"") : ""} onBlur={onBlur}
           style={{fontSize:line.size||(compact?11:14),fontWeight:line.bold?700:400,fontStyle:line.italic?"italic":"normal",color:line.color,textDecoration:line.done?"line-through":"none"}}
-          onChange={(e)=>patch(i,{text:e.target.value})} onKeyDown={(e)=>{if(e.nativeEvent.isComposing)return; const el=e.currentTarget;
-            if(handleChecklistKey(e,i,el.selectionStart,el.selectionEnd))return;
-            if(e.key==="Enter" && !e.shiftKey){e.preventDefault();e.stopPropagation();insert(i,line.text.slice(0,el.selectionStart),line.text.slice(el.selectionEnd));}
-            if(e.key==="Backspace" && !line.text && i>0){e.preventDefault();e.stopPropagation();commit(lines.filter((_,j)=>i!==j));requestAnimationFrame(()=>fields.current[i-1]?.focus());}
-          }} onPaste={(e)=>{if(e.clipboardData.files.length){e.preventDefault();void upload(Array.from(e.clipboardData.files));return;} const text=e.clipboardData.getData("text");if(!/\r?\n/.test(text))return;e.preventDefault();const el=e.currentTarget;const pasted=text.split(/\r?\n/);commit([...lines.slice(0,i),{...line,text:line.text.slice(0,el.selectionStart)+pasted[0]},...pasted.slice(1).map((t,j)=>blank(t+(j===pasted.length-2?line.text.slice(el.selectionEnd):""),line.box)),...lines.slice(i+1)]);}} />
+          onChange={(e)=>patch(i,{text:e.target.value})} onKeyDown={event=>handleWritingKey(event,i,event.currentTarget.selectionStart,event.currentTarget.selectionEnd)} onPaste={(e)=>{if(e.clipboardData.files.length){e.preventDefault();void upload(Array.from(e.clipboardData.files));return;} const text=e.clipboardData.getData("text");if(!/\r?\n/.test(text))return;e.preventDefault();const el=e.currentTarget;const pasted=text.split(/\r?\n/);commit([...lines.slice(0,i),{...line,text:line.text.slice(0,el.selectionStart)+pasted[0]},...pasted.slice(1).map((t,j)=>blank(t+(j===pasted.length-2?line.text.slice(el.selectionEnd):""),line.box)),...lines.slice(i+1)]);}} />
         {menu===i && <div ref={formatRef} className="note-format selection-toolbar" aria-label="Zeile formatieren">
           <label>Größe <select value={line.size||14} onChange={(e)=>patch(i,{size:Number(e.target.value)})}>{[12,14,16,20,24,30].map((n)=><option key={n}>{n}</option>)}</select></label>
           <button type="button" aria-pressed={!!line.bold} onClick={()=>patch(i,{bold:!line.bold})}>Fett</button>
@@ -573,12 +709,20 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     </div>;
   };
   return <div className={`planner-notepad ${compact?"compact-notepad":""}`}
+    data-checklist-destination={onMoveChecklist ? noteDate : undefined}
     onPointerDownCapture={event=>{
       if((event.target as Element).closest(".note-selection-toolbar,.color-popup"))return;
       if(event.button!==0)return;
       clearTextSelection();
       textDrag.current=null;
-      if(event.pointerType!=="mouse" || event.currentTarget.closest(".area-selection-mode"))return;
+      if(event.currentTarget.closest(".area-selection-mode"))return;
+      const target=event.target as Element;
+      const row=target.closest<HTMLElement>("[data-notebook-todo][data-task-id]");
+      if(onMoveChecklist && row && (row.classList.contains("group-selected") || target.matches("[type=checkbox]"))){
+        startChecklistDrag(event,row);
+        return;
+      }
+      if(event.pointerType!=="mouse")return;
       const anchor=notebookTextPoint(event.target,event.clientX,event.clientY);
       if(anchor && event.currentTarget.contains(anchor.field))textDrag.current={pointer:event.pointerId,anchor};
     }}

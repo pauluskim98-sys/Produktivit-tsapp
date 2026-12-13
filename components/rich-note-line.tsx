@@ -40,6 +40,7 @@ function readRuns(root:HTMLElement) {
 function renderRuns(root:HTMLElement,runs:NoteRun[]) {
   const fragment=document.createDocumentFragment();
   for(const run of runs){
+    if(!run.text)continue;
     const span=document.createElement("span");span.textContent=run.text;
     if(run.font && Object.hasOwn(noteFontCss,run.font))span.style.fontFamily=noteFontCss[run.font];
     if(run.size && run.size>=8 && run.size<=48)span.style.fontSize=`${run.size}px`;
@@ -133,7 +134,10 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   }
   const sync=()=>{
     if(!field.current)return;
-    const next=readRuns(field.current);
+    const editor=field.current;
+    const placeholder=editor.childNodes.length===1 && editor.firstChild instanceof HTMLBRElement;
+    const next=placeholder ? [] : readRuns(editor);
+    if(placeholder)editor.replaceChildren();
     if(maxLength && next.reduce((count,run)=>count+run.text.length,0)>maxLength){
       renderRuns(field.current,runs || [{text}]);return;
     }

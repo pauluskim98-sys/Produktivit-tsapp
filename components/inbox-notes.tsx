@@ -1,6 +1,6 @@
 "use client";
 import { useAutosaveText } from "./use-autosave-text";
-import PlannerNotepad from "./planner-notepad";
+import PlannerNotepad, { type ChecklistDrop, type NotebookChecklistSource } from "./planner-notepad";
 import { useEffect } from "react";
 import type { NotebookLesson, NotebookMood } from "@/lib/notebook-layout";
 import type { Todo } from "@/lib/types";
@@ -18,6 +18,8 @@ export default function InboxNotes({
   onTaskOpen,
   registerStore,
   registerLegacyDelete,
+  registerChecklist,
+  onMoveChecklist,
   todoMode,
   rows,
   columnHeader,
@@ -35,6 +37,8 @@ export default function InboxNotes({
   onTaskOpen: (id:string)=>void;
   registerStore?: (store:((tasks:Todo[])=>Promise<void>)|null)=>void;
   registerLegacyDelete?: (remove:((ids:string[])=>Promise<{before:string;after:string}>)|null)=>void;
+  registerChecklist?: (source:NotebookChecklistSource|null)=>void;
+  onMoveChecklist?: (ids:string[],target:ChecklistDrop)=>void;
   todoMode?:boolean;
   rows?:number;
   onFocusColumn?:()=>void;
@@ -44,7 +48,11 @@ export default function InboxNotes({
   focusTitle?:boolean;
   onSave: (text: string) => Promise<void>;
 }) {
-  const { text, setText, flush, error } = useAutosaveText(value, onSave, `lifemap-notebook-draft:${noteDate}`);
+  const { text, setText, flush, error, getText } = useAutosaveText(value, onSave, `lifemap-notebook-draft:${noteDate}`);
+  useEffect(()=>{
+    registerChecklist?.({getText,flush,todoMode:!!todoMode,heading:columnHeader?.legacyTitle,titled:!!titled});
+    return ()=>registerChecklist?.(null);
+  });
   useEffect(()=>{
     const flagRows=(event:Event)=>{
       const {ids,flag}=(event as CustomEvent<{ids:string[];flag:TodoFlag}>).detail;
@@ -101,7 +109,7 @@ export default function InboxNotes({
   },[noteDate,text,setText,flush,columnHeader,rows]);
   return (
     <section className="inbox-notes" onFocusCapture={onFocusColumn}>
-      <PlannerNotepad label={label} value={text} onChange={setText} onBlur={flush} onStep={onStep} noteDate={noteDate} actions={actions} tasks={tasks} onTaskOpen={onTaskOpen} todoMode={todoMode} rows={rows} columnHeader={columnHeader} sharedUpload preferences={preferences} titled={titled} focusTitle={focusTitle}/>
+      <PlannerNotepad label={label} value={text} onChange={setText} onBlur={flush} onStep={onStep} noteDate={noteDate} actions={actions} tasks={tasks} onTaskOpen={onTaskOpen} todoMode={todoMode} rows={rows} columnHeader={columnHeader} sharedUpload onMoveChecklist={onMoveChecklist} preferences={preferences} titled={titled} focusTitle={focusTitle}/>
       {error && <small role="status">{error}</small>}
     </section>
   );

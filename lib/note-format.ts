@@ -72,8 +72,8 @@ export function addChecklistBoxAtCaret<T extends ChecklistLine>(line:T,caret:num
   return {rows,checkboxIndex:start>0?1:0,caret:offset-start};
 }
 
-export function finishChecklistLine<T extends ChecklistLine>(
-  lines: readonly T[], index: number, start: number, end: number,
+export function splitNotebookLine<T extends ChecklistLine>(
+  lines: readonly T[], index: number, start: number, end: number, nextBox = false,
 ): Array<T | ChecklistLine> {
   const line=lines[index];
   const before={
@@ -83,10 +83,14 @@ export function finishChecklistLine<T extends ChecklistLine>(
   };
   const next:ChecklistLine={
     text:line.text.slice(end),
-    box:true,
+    box:nextBox,
     runs:line.runs && sliceNoteRuns(line.runs,end,line.text.length),
     size:line.size,color:line.color,bold:line.bold,italic:line.italic,
   };
-  return [...lines.slice(0,index),before,next,...lines.slice(index+1)]
+  return [...lines.slice(0,index),before,next,...lines.slice(index+1)];
+}
+
+export function finishChecklistLine<T extends ChecklistLine>(lines: readonly T[], index: number, start: number, end: number) {
+  return splitNotebookLine(lines,index,start,end,true)
     .map((row,position)=>position!==index+1 && row.box && !row.text.trim() ? withoutChecklistBox(row) : row);
 }

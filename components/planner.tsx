@@ -43,7 +43,7 @@ import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initi
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
-import PlannerNotepad, { copyNotebookLines, legacyNoteTodoId, notebookColumnHeading, notebookHeadingSelectionId, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
+import PlannerNotepad, { copyNotebookLines, moveNotebookChecklist, type ChecklistDrop, type NotebookChecklistSource, legacyNoteTodoId, notebookColumnHeading, notebookHeadingSelectionId, noteWithTasks, readNoteLines, type RegisterNotebookSelection } from "./planner-notepad";
 import { CalendarEventEditor, CalendarOptions } from "./calendar-editor";
 import { useAutosaveText } from "./use-autosave-text";
 import TaskImportanceButtons from "./task-importance-buttons";
@@ -1034,6 +1034,38 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   },[visibleNotesPosition,notePreferences.height]);
   const noteStore = useRef<((tasks:Todo[])=>Promise<void>)|null>(null);
   const noteLegacyDelete = useRef(new Map<string,(ids:string[])=>Promise<{before:string;after:string}>>());
+  const checklistSources=useRef(new Map<string,NotebookChecklistSource>());
+  const checklistMovePending=useRef(false);
+  const moveChecklist=async(ids:string[],target:ChecklistDrop)=>{
+    if(checklistMovePending.current)return;
+    checklistMovePending.current=true;
+    try{
+      const sources=new Map<string,NotebookChecklistSource>();
+      for(const editor of notesPanelRef.current?.querySelectorAll<HTMLElement>("[data-checklist-destination]") ?? []){
+        const key=editor.dataset.checklistDestination!;
+        const source=checklistSources.current.get(key);
+        if(source && (key===target.key || ids.some(id=>id.startsWith("note-checkbox:"+key+":"))))sources.set(key,source);
+      }
+      const saved=await Promise.all([...sources.values()].map(source=>source.flush()));
+      if(saved.some(value=>!value))throw new Error("Die Notizen konnten nicht gespeichert werden.");
+      const result=moveNotebookChecklist(sources,ids,target);
+      if(!result?.changes.length)return;
+      const apply=async(changes:typeof result.changes)=>{
+        await api("/api/notes",{changes});
+        setState(current=>({...current,dayNotes:{...current.dayNotes,...Object.fromEntries(changes.map(item=>[item.date,item.content]))}}));
+      };
+      await apply(result.changes);
+      setSelectedIds(result.ids);
+      record({
+        undo:async()=>{
+          await apply(result.changes.map(({date,before,content})=>({date,before:content,content:before})));
+          setSelectedIds(ids);
+        },
+        redo:async()=>{await apply(result.changes);setSelectedIds(result.ids);},
+      });
+    }catch(error){handleError(error);}
+    finally{checklistMovePending.current=false;}
+  };
   const registerNoteSelection:RegisterNotebookSelection=(key,remove)=>{
     if(remove)noteLegacyDelete.current.set(key,remove);else noteLegacyDelete.current.delete(key);
   };
@@ -3118,6 +3150,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     onFocusColumn={()=>{lastNotebookColumn.current[plannerNoteKey]=column.id;}}
                     registerStore={column.id==="main" ? (store)=>{noteStore.current=store;} : undefined}
                     registerLegacyDelete={remove=>registerNoteSelection(key,remove)}
+                    registerChecklist={source=>{if(source)checklistSources.current.set(key,source);else checklistSources.current.delete(key);}}
+                    onMoveChecklist={(ids,target)=>void moveChecklist(ids,target)}
                     value={state.dayNotes[key] || ""}
                     onSave={async(content)=>{
                       await api("/api/notes",{date:key,content});

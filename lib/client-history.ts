@@ -152,10 +152,11 @@ export function installHistory() {
       }
       return response;
     }
+    const body = JSON.parse(String(init.body));
+    if (path === "/api/notes" && Array.isArray(body.changes)) return original(input, init);
     const state = await (
       await original(path === "/api/life" ? path : "/api/state")
     ).json();
-    const body = JSON.parse(String(init.body));
     const result = await original(input, init);
     if (result.ok) {
       const after = path === "/api/life" ? await result.clone().json() : body;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addChecklistBoxAtCaret, finishChecklistLine, withoutChecklistBox } from "../lib/note-format.ts";
+import { addChecklistBoxAtCaret, finishChecklistLine, splitNotebookLine, withoutChecklistBox } from "../lib/note-format.ts";
 import { notePeriod, putInNoteTodo, waitingNoteTodo } from "../lib/note-todos.ts";
 import { tabEmoji } from "../lib/tab-emoji.ts";
 import type { Todo } from "../lib/types.ts";
@@ -76,5 +76,12 @@ test("Ctrl+X creates a checkbox on an empty caret line without duplicating an ex
   assert.equal(result?.caret,0);
   assert.deepEqual(result?.rows.map(({text,box,done})=>[text,box,done]),[
     ["Erste",true,true],["",true,false],["Letzte",false,undefined],
+  ]);
+});
+
+test("plain Enter uses the same formatted split without inserting a checkbox", () => {
+  const rows=splitNotebookLine([{text:"Alpha Beta",box:false,runs:[{text:"Alpha ",bold:true},{text:"Beta",italic:true}]}],0,5,6);
+  assert.deepEqual(rows.map(({text,box,runs})=>[text,box,runs]),[
+    ["Alpha",false,[{text:"Alpha",bold:true}]],["Beta",false,[{text:"Beta",italic:true}]],
   ]);
 });

@@ -82,5 +82,5 @@ export function useAutosaveText(
       void flushRef.current();
     };
   }, []);
-  return { text, setText, flush, error };
+  return { text, setText, flush, error, getText:()=>latest.current };
 }

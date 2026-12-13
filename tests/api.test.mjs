@@ -764,3 +764,31 @@ test("Reiter-Standardfarben werden gespeichert und ungültige Farben abgewiesen"
     await request("/api/life", before);
   }
 });
+
+
+test("notebook moves update both columns or leave both unchanged", async () => {
+  const first="note:root:"+crypto.randomUUID();
+  const second="note-column:"+crypto.randomUUID()+":"+first;
+  const get=async()=>{
+    const {dayNotes}=(await request("/api/state")).data;
+    return [dayNotes[first],dayNotes[second]];
+  };
+  try {
+    assert.equal((await request("/api/notes",{date:first,content:"Aufgabe"})).status,200);
+    assert.equal((await request("/api/notes",{date:second,content:"Rest"})).status,200);
+    const changes=[
+      {date:first,before:"Aufgabe",content:""},
+      {date:second,before:"Rest",content:"Rest\nAufgabe"},
+    ];
+    const stale=await request("/api/notes",{changes:[changes[0],{...changes[1],before:"veraltet"}]});
+    assert.equal(stale.status,400);
+    assert.deepEqual(await get(),["Aufgabe","Rest"]);
+    assert.equal((await request("/api/notes",{changes})).status,200);
+    assert.deepEqual(await get(),["","Rest\nAufgabe"]);
+    assert.equal((await request("/api/notes",{changes:changes.map(({date,before,content})=>({date,before:content,content:before}))})).status,200);
+    assert.deepEqual(await get(),["Aufgabe","Rest"]);
+  } finally {
+    await request("/api/notes",{date:first,content:""});
+    await request("/api/notes",{date:second,content:""});
+  }
+});

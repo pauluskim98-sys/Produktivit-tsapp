@@ -8868,3 +8868,18 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 .calendar-drag-copy .imported-event-title { padding-top:12px; }
 .review-archive { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); }
 .review-archive:disabled { opacity:.65; }
+
+[data-checklist-destination] [data-notebook-todo].group-selected :is(.rich-note-field,input[type=checkbox]) {cursor:grab;}
+[data-checklist-drop] {position:relative;}
+[data-checklist-drop]::after {
+  content:"";
+  position:absolute;
+  z-index:5;
+  inset-inline:0;
+  height:2px;
+  pointer-events:none;
+  background:var(--green);
+  border-radius:2px;
+}
+[data-checklist-drop="before"]::after {top:0;}
+[data-checklist-drop="after"]::after {bottom:0;}
