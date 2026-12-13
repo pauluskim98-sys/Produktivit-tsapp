@@ -8858,3 +8858,13 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 :root[data-theme="dark"] {color-scheme:dark;}
 [data-theme="dark"] .timeline-day-head {background:var(--surface-soft);}
 [data-theme="dark"] .timeline-day-head.is-today {background:color-mix(in srgb,var(--green) 13%,var(--surface));}
+
+.appointment-pause-strip { position:absolute; inset:6px auto 6px 7px; width:6px; z-index:4; cursor:crosshair; }
+.appointment-pause-strip:hover { background:color-mix(in srgb,currentColor 15%,transparent); }
+.calendar-drag-copy .calendar-time-caption { visibility:visible !important; }
+.calendar-drag-copy .timed-main { padding-top:12px; }
+
+.calendar-drag-copy { position:relative; width:100%; height:100%; pointer-events:none; }
+.calendar-drag-copy .imported-event-title { padding-top:12px; }
+.review-archive { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); }
+.review-archive:disabled { opacity:.65; }

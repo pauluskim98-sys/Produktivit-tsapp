@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   dueReviews,
+  recentReviewCutoff,
+  isCompletedReviewWeek,
   nextReviewPeriod,
   reviewKey,
 } from "../lib/period-review.ts";
@@ -107,18 +109,18 @@ test("new week/month progress starts at zero without deleting the old achievemen
     0,
   );
 });
-test("reviews appear on local Sundays and actual month endings, merging coincident dates", () => {
-  assert.deepEqual(dueReviews(new Date(2026, 9, 19, 9)), []);
+test("reviews appear on Mondays for completed weeks and on actual month endings", () => {
+  assert.deepEqual(dueReviews(new Date(2026, 9, 25, 9)), []);
   assert.deepEqual(
-    dueReviews(new Date(2026, 9, 25, 0)).map((p) => p.kind),
-    ["week"],
+    dueReviews(new Date(2026, 9, 26, 0)),
+    [{kind:"week", anchor:"2026-10-25"}],
   );
   assert.deepEqual(
     dueReviews(new Date(2026, 9, 31, 23, 59)).map((p) => p.kind),
     ["month"],
   );
   assert.deepEqual(
-    dueReviews(new Date(2026, 4, 31, 12)).map((p) => p.kind),
+    dueReviews(new Date(2026, 7, 31, 12)).map((p) => p.kind),
     ["week", "month"],
   );
   assert.deepEqual(
@@ -129,6 +131,12 @@ test("reviews appear on local Sundays and actual month endings, merging coincide
     reviewKey({ kind: "week", anchor: "2026-10-25" }),
     "week:2026-10-19",
   );
+});
+test("weekly reviews remain available for the latest four completed weeks", () => {
+  assert.equal(recentReviewCutoff("2027-01-03"), "2026-11-30");
+  assert.equal(recentReviewCutoff("2027-01-04"), "2026-12-07");
+  assert.equal(isCompletedReviewWeek("2026-12-28","2027-01-03"), false);
+  assert.equal(isCompletedReviewWeek("2026-12-28","2027-01-04"), true);
 });
 test("next review planning crosses year/month and daylight-saving boundaries correctly", () => {
   assert.equal(

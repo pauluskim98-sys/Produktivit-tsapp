@@ -2,7 +2,7 @@ import { addDays, dateKey, isDateKey, parseDate } from "../dates.ts";
 import type { CalendarEvent } from "../types";
 
 export type EventSchedule = Pick<CalendarEvent,"start"|"end"|"allDay">;
-export type EventDetails = Partial<EventSchedule & Pick<CalendarEvent,"description"|"location"|"optional"|"optionalTimeZone">>;
+export type EventDetails = Partial<EventSchedule & Pick<CalendarEvent,"description"|"location"|"optional"|"optionalTimeZone"|"breaks">>;
 export type RecurringSchedule = { offset:number; duration?:number; allDay?:boolean };
 export type RecurringDetails = Pick<EventDetails,"description"|"location"> & {schedule?:RecurringSchedule};
 const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -13,6 +13,16 @@ export function readEventDetails(input:unknown):EventDetails {
   if(input===undefined)return {};
   if(!input || typeof input!=="object")throw Error("Ungültige Termindaten.");
   const data=input as Record<string,unknown>,result:EventDetails={};
+  if (data.breaks !== undefined) {
+    let edge = 0;
+    if (!Array.isArray(data.breaks) || data.breaks.length > 50) throw Error("Ungültige Terminpausen.");
+    result.breaks = data.breaks.map(gap => {
+      if (!gap || !Number.isSafeInteger(gap.start) || !Number.isSafeInteger(gap.end) || gap.start < edge ||
+        gap.start >= gap.end || gap.end > limit / 60000) throw Error("Ungültige Terminpause.");
+      edge = gap.end;
+      return {start:gap.start,end:gap.end};
+    });
+  }
   if(data.optional!==undefined){
     if(typeof data.optional!=="boolean")throw Error("Ungültiger Teilnahmestatus.");
     result.optional=data.optional;
@@ -97,4 +107,38 @@ export function resizeImportedEvent(event:EventSchedule, edge:"start"|"end", min
   const target=edge==="start"?Math.min(start+offset,end-min):Math.max(end+offset,start+min);
   return {start:edge==="start"?new Date(target).toISOString():event.start,
     end:edge==="end"?new Date(target).toISOString():event.end,allDay:false};
+}
+
+export function eventTimeBlocks(event: CalendarEvent): {start: number; end: number}[] {
+  const start = Date.parse(event.start), end = Date.parse(event.end);
+  if (!event.breaks?.length || event.allDay) return [{start,end}];
+  const blocks = [];
+  let cursor = start;
+  for (const gap of event.breaks) {
+    const from = Math.min(end,start+gap.start*60000);
+    if (from > cursor) blocks.push({start:cursor,end:from});
+    cursor = Math.max(cursor,Math.min(end,start+gap.end*60000));
+  }
+  if(cursor < end) blocks.push({start:cursor,end});
+  return blocks;
+}
+
+export function importedEventPause(event: CalendarEvent, day: string, time: string, duration: number) {
+  const start = Date.parse(event.start);
+  const length = (Date.parse(event.end)-start) / 60000;
+  const from = Math.max(0, Math.round((Date.parse(day+"T"+time+":00")-start)/60000));
+  const until = Math.round((Date.parse(day+"T"+time+":00")-start)/60000)+duration;
+  const end = Math.min(Math.floor(length),until);
+  if (event.allDay || end <= from || (from===0 && end>=Math.floor(length)))
+    throw new Error("Ziehe die Pause innerhalb des Termins auf, sodass ein Teil des Termins übrig bleibt.");
+  const gaps = [...(event.breaks ?? []),{start:from,end}].sort((a,b)=>a.start-b.start);
+  const combined: typeof gaps = [];
+  for (const gap of gaps) {
+    const previous=combined.at(-1);
+    if (previous && previous.end >= gap.start) previous.end=Math.max(previous.end,gap.end);
+    else combined.push({...gap});
+  }
+  const visible = eventTimeBlocks({...event,breaks:combined});
+  if (!visible.length) throw new Error("Eine Pause muss einen Teil des Termins übrig lassen.");
+  return combined;
 }

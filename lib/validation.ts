@@ -10,7 +10,7 @@ export function validTodo(value: unknown): Todo {
   const t = value as Todo;
   if (typeof t.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(t.id))
     throw new Error("Ungültige Aufgaben-ID.");
-  if (typeof t.title !== "string" || !t.title.trim() || t.title.length > 500)
+  if (typeof t.title !== "string" || t.title.length > 500 || (!t.title.trim() && !t.plannedDate))
     throw new Error("Bitte einen Titel mit höchstens 500 Zeichen eingeben.");
   if (
     !["none", "low", "medium", "high"].includes(t.priority) ||

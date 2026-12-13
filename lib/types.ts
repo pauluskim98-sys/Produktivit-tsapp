@@ -45,6 +45,7 @@ export interface CalendarConnection {
 export interface CalendarEvent {
   optional?: boolean;
   optionalTimeZone?: string;
+  breaks?: {start:number;end:number}[];
   seriesId?: string;
   color?: string;
   group?: string;

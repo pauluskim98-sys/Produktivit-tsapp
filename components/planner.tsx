@@ -5,6 +5,7 @@ import { priorityOrder } from "@/lib/priority-order";
 import { goBackView, goForwardView, useViewHistory } from "@/lib/view-history";
 import Statistics from "./statistics";
 import PeriodReview from "./period-review";
+import { isCompletedReviewWeek, recentReviewCutoff } from "@/lib/period-review";
 import { useAreaSelection } from "./use-area-selection";
 import {
   installHistory,
@@ -23,7 +24,7 @@ import type { CalendarZone } from "@/lib/calendar-zones";
 import { parseQuadrant } from "@/lib/eisenhower";
 import { quadrantOf, withQuadrant } from "@/lib/eisenhower";
 import { calendarWeekdayKey, hasMatchingCalendarWeekday, nativeCalendarDefaults, nativeGroupColor, resolveImportedSeries, type NativeCalendarConfig } from "@/lib/calendar/overrides";
-import { moveImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
+import { importedEventPause, moveImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import { taskImportant, type TaskPeriod } from "./period-task-grid";
 import NotebookNavigation, { notebookTitle } from "./notebook-navigation";
 import { dayHeaderNoteKey, notebookColumnParent, notebookFolder, notebookPeriodKey, notebookPeriodLabels, notebookPeriodOf, notebookPeriods, replaceNotebookPeriod, stepNotebookPeriod, type NotebookPeriod } from "@/lib/notebook";
@@ -152,6 +153,7 @@ import {
 import Timeline, { AttendanceCheck, dragStartMinute, importedAppointmentTimeLabel, type TimeChange } from "./timeline";
 import type { PendingCreation } from "./timeline";
 import { appointmentTimeLabel, gridMinute, scheduleAt, toMinutes } from "@/lib/schedule";
+import { pauseAppointment } from "@/lib/calendar/appointment-pause";
 import { withinCalendarDragLane } from "@/lib/calendar-interactions";
 import CategoryIcon from "./category-icon";
 import { lifeTabs, baseLifeTabs } from "@/lib/life-tabs";
@@ -879,6 +881,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     } | null>(null),
     [busy, setBusy] = useState(false);
   const [timedDrag,setTimedDrag]=useState(false);
+  const [calendarDragPreview,setCalendarDragPreview]=useState<HTMLElement|null>(null);
   const [draggedImported,setDraggedImported]=useState<CalendarEvent|null>(null);
   const dragLane=useRef<string|null>(null);
   useDialog(
@@ -931,6 +934,17 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   const [notePreferences,setNotePreferences]=useState(defaultNotePreferences);
   const [noteSettingsOpen,setNoteSettingsOpen]=useState(false);
   const [noteToday,setNoteToday]=useState(()=>dateKey(new Date()));
+  const [archivedReviews,setArchivedReviews]=useState<string[]>([]);
+  useEffect(()=>{
+    let live=true;
+    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    void api("/api/weekly-review?"+new URLSearchParams({zone}))
+      .then(result=>{if(live)setArchivedReviews(result.archived);}).catch(()=>{});
+    return ()=>{live=false;};
+  },[noteToday]);
+  const reviewWeek = automaticWeek ? plannerNoteKey.slice(5) : "";
+  const weeklyReviewAvailable = reviewWeek && isCompletedReviewWeek(reviewWeek,noteToday) &&
+    (reviewWeek >= recentReviewCutoff(noteToday) || archivedReviews.includes(reviewWeek));
   const previousToday=useRef(noteToday);
   useEffect(()=>{
     const previous=previousToday.current;
@@ -1930,6 +1944,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   }: DragEndEvent) => {
     setDragged(null);
     setDraggedImported(null);
+    setCalendarDragPreview(null);
     dragLane.current=null;
     if (!over || active.id === over.id) return;
     if(active.data.current?.calendarEventId){
@@ -2673,6 +2688,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         }}
         onDragStart={(e) =>{
           setTimedDrag(e.active.data.current?.timed===true && !!e.active.data.current?.todoId);
+          const target=e.activatorEvent.target;
+          const grouped=selectedIds.length>1 && selectedIds.includes(String(e.active.data.current?.todoId));
+          setCalendarDragPreview(!grouped && e.active.data.current?.timed && target instanceof Element ? copyCalendarDragBlock(target) : null);
           dragLane.current=e.active.data.current?.timed?e.active.data.current?.day ?? null:null;
           setDraggedImported(state.events.find(event=>event.id===e.active.data.current?.calendarEventId) ?? null);
           setDragged(
@@ -2689,7 +2707,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                 : null),
           );
         }}
-        onDragCancel={()=>{setDragged(null);setDraggedImported(null);dragLane.current=null;}}
+        onDragCancel={()=>{setDragged(null);setDraggedImported(null);setCalendarDragPreview(null);dragLane.current=null;}}
         onDragEnd={(event)=>{
           if (event.active.data.current?.kind === "life-tab") {
             if (event.over?.data.current?.kind === "life-tab")
@@ -2972,6 +2990,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                                 setPasteTarget({ day, time });
                   notesBeforeCreation.current=notesPosition==="open"||notesClickCandidate.current;
                   notesClickCandidate.current=false;
+                  if(calendarClick.current)clearTimeout(calendarClick.current);
+                  setSelected(null);
+                  setCalendarEventEdit(null);
                   setNewSlot({ day, time, duration, days, drawn, preview, pointer });
                   setNewOpen(true);
                 }}
@@ -3118,6 +3139,10 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                   event.target.value="";
                 }}/>
               </label>
+              {weeklyReviewAvailable && <button type="button" className="secondary-button notebook-week-review"
+                onClick={()=>window.dispatchEvent(new CustomEvent("lifemap-review",{detail:{anchor:reviewWeek,kind:"week"}}))}>
+                <Sparkles size={14}/> Wochenrückblick
+              </button>}
               {activeNotebookPeriod && <div className="notebook-week-navigation" aria-label={`Notizzeitraum · ${notebookPeriodLabels[activeNotebookPeriod]}`}>
                 <button type="button" aria-label="Vorheriger Notizzeitraum" title="Vorheriger Notizzeitraum" onClick={()=>stepActiveNote(-1)}><ArrowLeft size={14}/></button>
                 <button type="button" aria-label="Nächster Notizzeitraum" title="Nächster Notizzeitraum" onClick={()=>stepActiveNote(1)}><ArrowRight size={14}/></button>
@@ -3174,7 +3199,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           const x=active.data.current?.timed ? anchor+7*Math.tanh((transform.x-anchor)/24) : anchor;
           return {...transform,x,y:rect.top+(minute<360?1080:gridMinute(minute))*scale-activeNodeRect.top};
         }]}>
-          {dragged ? (
+          {calendarDragPreview ? <div className="calendar-drag-copy timed-drag-group" inert
+            ref={node=>{node?.replaceChildren(calendarDragPreview);}} /> : dragged ? (
             <div
               className={`task-drag-group${timedDrag?" timed-drag-group":""}`}
               data-active-task-drag
@@ -3236,6 +3262,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         <PeriodReview
           state={state}
           ready={!loading}
+          onArchive={week=>setArchivedReviews(items=>items.includes(week)?items:[...items,week])}
           onAdd={async (title, day, tags, color) => {
             const parsed = parseAppointmentInput(title, day);
             const task = {
@@ -3352,6 +3379,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           titleSuggestions={newSlot?.category?.suggestions}
           preserveCalendarSlot={!!newSlot && !newSlot.category}
           showSchedule={!newSlot?.drawn}
+          pauseMode={!!newSlot?.drawn}
           todo={{
             ...newTodo("", newSlot?.day || null, state.todos.length + 1),
             reminder:reminders.defaultMinutes>0,
@@ -3373,7 +3401,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           aiAvailable={state.aiAvailable}
           onAiConnected={() => setState((s) => ({ ...s, aiAvailable: true }))}
           onError={handleError}
-          onSave={async (draft, imported, recurrence) => {
+          onSave={async (draft, imported, recurrence, pause) => {
             if (imported) {
               const tasks = screenshotTasks(draft, imported, () =>
                 crypto.randomUUID(),true,
@@ -3385,6 +3413,22 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     ? `${tasks.length} Screenshot-Termine erstellt`
                     : "Screenshot-Termin erstellt",
               });
+              return;
+            }
+            if (pause) {
+              const range = newSlot?.preview;
+              if (!range) return;
+              const importedEvent = state.events.find(event=>event.id===range.pauseTaskId);
+              if (importedEvent) {
+                const breaks = importedEventPause(importedEvent,range.days[0],range.time,range.duration);
+                await api("/api/calendar-edit",{action:"event",id:importedEvent.connectionId,eventId:importedEvent.id,
+                  scope:"event",details:{breaks}});
+                await load();
+              } else {
+                const edits = pauseAppointment(state.todos, range.days, range.time, range.duration, range.pauseTaskId);
+                await mutate({ action: "batch", changes: edits }, false);
+              }
+              setToast({text:"Pause eingefügt"});
               return;
             }
             const dates = recurrence && draft.plannedDate
@@ -3778,6 +3822,25 @@ function DayNote({day,value,onOpenNote,onSave,registerSelection}:{
     {error && <span role="alert" className="day-note-error">{error}</span>}
   </div>;
 }
+function copyCalendarDragBlock(target: Element) {
+  const block=target.closest<HTMLElement>("article.timed-task,article.imported-timed-event");
+  if(!block)return null;
+  const copy=block.cloneNode(true) as HTMLElement;
+  const computed=getComputedStyle(block);
+  for(const property of ["background-color","color","border-top-color","border-right-color","border-bottom-color",
+    "border-left-color","border-radius","box-shadow","outline","outline-offset","opacity"]) {
+    copy.style.setProperty(property,computed.getPropertyValue(property));
+  }
+  if (copy.style.opacity === "0") copy.style.opacity = "1";
+  copy.removeAttribute("data-task-id");
+  copy.removeAttribute("data-calendar-event");
+  copy.querySelectorAll("[id],[data-task-id],[data-calendar-task],[data-calendar-event]").forEach(node=>{
+    for(const name of ["id","data-task-id","data-calendar-task","data-calendar-event"])node.removeAttribute(name);
+  });
+  Object.assign(copy.style,{top:"0",left:"0",width:"100%",height:"100%",margin:"0"});
+  return copy;
+}
+
 function Detail({
   isNew = false,
   pointer,
@@ -3785,6 +3848,7 @@ function Detail({
   preserveCalendarSlot = false,
   editSchedule = false,
   showSchedule = true,
+  pauseMode = false,
   groupCount = 1,
   onNavigate,
   todo,
@@ -3801,11 +3865,12 @@ function Detail({
   preserveCalendarSlot?: boolean;
   editSchedule?: boolean;
   showSchedule?: boolean;
+  pauseMode?:boolean;
   groupCount?: number;
   onNavigate?: (key: string) => void;
   todo: Todo;
   onClose: () => void;
-  onSave: (todo: Todo, imported?: ScreenshotEvent[], recurrence?: {days:number[];weeks:number;interval:number}) => Promise<void>;
+  onSave: (todo: Todo, imported?: ScreenshotEvent[], recurrence?: {days:number[];weeks:number;interval:number}, pause?:boolean) => Promise<void>;
   onDelete: () => void;
   onAiConnected: () => void;
   aiAvailable: boolean;
@@ -4165,7 +4230,7 @@ function Detail({
     if (closing || savingRequest.current || (isNew && saved)) return false;
     if (readingImage || imageRequest.current || travelBusy) return false;
     const parsed=extractTitle();
-    if(!parsed.title.trim())return false;
+    if(!parsed.title.trim() && !parsed.plannedDate)return false;
     savingRequest.current=true;
     setSaving(true);
     try {
@@ -4173,9 +4238,10 @@ function Detail({
         parsed,
         screenshot ? screenshotOccurrences(screenshot, parsed) : undefined,
         recurrenceDays.length ? {days:recurrenceDays,weeks:repeatWeeks,interval:recurrenceInterval} : undefined,
+        pauseMode && !screenshot && draft.title.trim()==="Pause",
       );
       const categories=parsed.tags.filter(tag=>tag.startsWith("c:")).map(tag=>tag.slice(2));
-      if(categories.length) {
+      if(categories.length && parsed.title.trim() && !(pauseMode && draft.title.trim()==="Pause")) {
         const results=await Promise.allSettled(categories.map(category=>api("/api/task-templates",{category,title:parsed.title,todo:parsed,used:isNew})));
         window.dispatchEvent(new Event("lifemap-templates-changed"));
         if(results.some(result=>result.status==="rejected"))onError(new Error("Termin gespeichert. Die Vorlage konnte nicht aktualisiert werden."));
@@ -4201,7 +4267,7 @@ function Detail({
   };
   const close = async (saveDraft=false) => {
     if (closing) return;
-    const shouldSave=isNew?saveDraft && !!draft.title.trim():dirty;
+    const shouldSave=isNew?saveDraft && (!!draft.title.trim() || (!!draft.plannedDate && dirty)):dirty;
     if(!shouldSave || await persist())beginClose();
   };
   useEffect(
@@ -4329,7 +4395,7 @@ function Detail({
             return;
           e.preventDefault();
           e.stopPropagation();
-          if (saving || readingImage || !draft.title.trim()) return;
+          if (saving || readingImage) return;
           void (async () => {
             if (isNew) {
               if (await persist()) beginClose();
@@ -4410,8 +4476,7 @@ function Detail({
                 if (
                   e.repeat ||
                   saving ||
-                  readingImage ||
-                  !extractTitle().title.trim()
+                  readingImage
                 )
                   return;
                 void (async () => {

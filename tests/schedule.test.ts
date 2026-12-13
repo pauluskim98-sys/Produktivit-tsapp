@@ -11,7 +11,8 @@ import {
 import type { Todo } from "../lib/types.ts";
 import { withinCalendarDragLane } from "../lib/calendar-interactions.ts";
 test("the time caption includes the appointment length and handles midnight", () => {
-  assert.equal(appointmentTimeLabel("11:00",90),"11:00 – 12:30 · 90 Min.");
+  assert.equal(appointmentTimeLabel("11:00",90),"11:00 – 12:30 · 1 Std. 30 Min.");
+  assert.equal(appointmentTimeLabel("11:00",120),"11:00 – 13:00 · 2 Std.");
   assert.equal(appointmentTimeLabel("23:45",30),"23:45 – 00:15 · 30 Min.");
 });
 test("calendar column resistance holds across a small boundary crossing", () => {

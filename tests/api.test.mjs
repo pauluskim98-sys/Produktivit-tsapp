@@ -343,11 +343,11 @@ test("Undo restores notes, copies, edited times and deleted chat; conflicts do n
 
 test("multi-day creation is atomic, does not replace existing tasks and undoes together", async () => {
   const a = { ...sample(), plannedDate: "2026-10-05" },
-    b = { ...sample(), plannedDate: "2026-10-06" };
+    b = { ...sample(), title: "", plannedDate: "2026-10-06" };
   try {
     let result = await request("/api/todos", {
       action: "createMany",
-      todos: [a, { ...b, title: "" }],
+      todos: [a, { ...b, plannedDate: null }],
     });
     assert.equal(result.status, 400);
     const state = await request("/api/state");

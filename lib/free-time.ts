@@ -1,5 +1,6 @@
 import type { Todo, CalendarEvent } from "./types";
 import { taskSegment } from "./schedule.ts";
+import { eventTimeBlocks } from "./calendar/event-edit.ts";
 /** Unoccupied planning time from 06:00 to midnight; overlapping events count once. */
 export function freeTime(
   days: string[],
@@ -9,7 +10,7 @@ export function freeTime(
   let occupied = 0;
   const timedEvents = events
     .filter((e) => !e.allDay)
-    .map((e) => ({ start: new Date(e.start), end: new Date(e.end) }));
+    .flatMap(eventTimeBlocks).map(({start,end})=>({start:new Date(start),end:new Date(end)}));
   for (const day of days) {
     const startDate = new Date(`${day}T00:00:00`),
       start = startDate.getTime(),

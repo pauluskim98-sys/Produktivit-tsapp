@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS RepeatInstance (sourceId TEXT NOT NULL, date TEXT NOT
 CREATE TABLE IF NOT EXISTS DayMessage (id TEXT PRIMARY KEY,date TEXT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,createdAt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS PlannerMessage (id TEXT PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, createdAt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS PlannerProposal (id TEXT PRIMARY KEY, items TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS WeeklyReview (week TEXT PRIMARY KEY, snapshot TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS DayNote (date TEXT PRIMARY KEY, userId TEXT NOT NULL REFERENCES User(id), content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS CalendarTitleAlias (userId TEXT NOT NULL, originalTitle TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(userId,originalTitle));
 CREATE TABLE IF NOT EXISTS CalendarHistory (id TEXT PRIMARY KEY, before TEXT NOT NULL, after TEXT NOT NULL, createdAt INTEGER NOT NULL);
@@ -203,7 +204,11 @@ export function getTodos(): Todo[] {
   });
 }
 export function rememberAppointmentTemplate(t:Todo) {
-  if(!t.plannedDate || t.tags.includes("stored"))return;
+  if (!t.title.trim()) {
+    db.prepare("DELETE FROM AppointmentTemplateHistory WHERE id=?").run(t.id);
+    return;
+  }
+  if(!t.plannedDate || t.tags.includes("stored") || t.tags.includes("calendar:pause-part"))return;
   db.prepare(`INSERT INTO AppointmentTemplateHistory(id,title,createdAt,seriesId,settings) VALUES(?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET title=excluded.title,seriesId=excluded.seriesId,settings=excluded.settings`)
     .run(t.id,t.title,new Date(t.createdAt).toISOString(),t.seriesId || "",JSON.stringify(templateSettings(t)));

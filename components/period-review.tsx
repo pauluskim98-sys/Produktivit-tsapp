@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useId, useState, useRef } from "react";
 import {
+  Archive,
   ArrowRight,
   Check,
   CheckCheck,
@@ -18,6 +19,8 @@ import { lifeTabs } from "@/lib/life-tabs";
 import {
   dueReviews,
   nextReviewPeriod,
+  isCompletedReviewWeek,
+  type WeeklyReviewSnapshot,
   reviewKey,
   type ReviewPeriod,
 } from "@/lib/period-review";
@@ -40,9 +43,11 @@ export default function PeriodReview({
   state,
   ready,
   onAdd,
+  onArchive,
 }: {
   state: AppState;
   ready: boolean;
+  onArchive: (week:string)=>void;
   onAdd: (
     title: string,
     date: string,
@@ -59,8 +64,31 @@ export default function PeriodReview({
     [title, setTitle] = useState(""),
     [busy, setBusy] = useState(false);
   const seen = useRef(new Set<string>());
+  const [stored,setStored] = useState<{week:string;snapshot:WeeklyReviewSnapshot;archived:boolean}|null>(null);
+  const [archiveError,setArchiveError]=useState("");
+  const [archiveBusy,setArchiveBusy]=useState(false);
   const id = useId(),
     period = periods[index];
+  const week = period?.kind === "week" ? reviewKey(period).slice(5) : "";
+  const completedWeek = week && isCompletedReviewWeek(week,dateKey(new Date())) ? week : "";
+  const storedWeek = stored?.week === completedWeek ? stored : null;
+  const retrieveWeek = useCallback(async (week:string,archive=false)=>{
+    const response=await fetch("/api/weekly-review",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({week,archive,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}),
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error || "Wochenrückblick konnte nicht geladen werden.");
+    return {week,snapshot:data.snapshot as WeeklyReviewSnapshot,archived:Boolean(data.archived)};
+  },[]);
+  useEffect(()=>{
+    if(!completedWeek)return;
+    let active=true;
+    setArchiveError("");
+    void retrieveWeek(completedWeek).then(value=>{if(active)setStored(value);})
+      .catch(error=>{if(active)setArchiveError(error.message);});
+    return ()=>{active=false;};
+  },[completedWeek,retrieveWeek]);
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/life");
@@ -136,6 +164,8 @@ export default function PeriodReview({
       } catch {}
     }
     setPeriods([]);
+    setStored(null);
+    setArchiveError("");
     setTitle("");
   }, [periods, automatic]);
   useDialog(!!period, period ? reviewKey(period) : "");
@@ -155,7 +185,9 @@ export default function PeriodReview({
   const range = goalRange(period.anchor, period.kind),
     next = nextReviewPeriod(period),
     nextRange = goalRange(next, period.kind);
-  const tasks = state.todos.filter(
+  const report = storedWeek?.snapshot ?? state;
+  const reportLife = storedWeek?.snapshot.life ?? life;
+  const tasks = report.todos.filter(
     (t) =>
       t.plannedDate &&
       (period.kind!=="week" || !t.seriesId) &&
@@ -171,38 +203,39 @@ export default function PeriodReview({
   )
     days.push(dateKey(d));
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const reportEvents=state.events.filter(event=>!event.optional && (period.kind!=="week" ||
-    (!event.seriesId && !hasMatchingCalendarWeekday(state.events,event,zone))));
-  const reportTodos=period.kind==="week"?state.todos.filter(todo=>!todo.seriesId):state.todos;
+  const recurringEvents = storedWeek ? new Set(storedWeek.snapshot.recurringEvents) : null;
+  const reportEvents=report.events.filter(event=>!event.optional && (period.kind!=="week" ||
+    (!event.seriesId && !(recurringEvents ? recurringEvents.has(event.id) : hasMatchingCalendarWeekday(state.events,event,zone)))));
+  const reportTodos=period.kind==="week"?report.todos.filter(todo=>!todo.seriesId):report.todos;
   const time = freeTime(days, reportTodos, reportEvents);
   const noteText=(value:string|undefined)=>readNoteLines(value ?? "")
     .map(line=>[line.heading,line.text].filter(Boolean).join("\n")).join("\n").trim();
   const weekKey=notebookPeriodKey("week",period.anchor);
-  const weekEntries=period.kind==="week"?Object.entries(state.dayNotes)
+  const weekEntries=period.kind==="week"?Object.entries(report.dayNotes)
     .filter(([key])=>key===weekKey || (key.startsWith("note-column:") && key.endsWith(`:${weekKey}`)))
     .map(([key,value])=>({key,text:noteText(value)})).filter(item=>item.text):[];
-  const journalCatalog=period.kind==="week"?journalSectionCatalog(state.dayNotes):[];
+  const journalCatalog=period.kind==="week"?journalSectionCatalog(report.dayNotes):[];
   const journalEntries=period.kind==="week"?days.map(day=>{
-    const text=noteText(state.dayNotes[journalPageKey(day)]);
-    const sections=journalPageSections(state.dayNotes,day,journalCatalog).flatMap(field=>{
-      const body=noteText(state.dayNotes[journalFieldKey(day,field.id)] ?? state.dayNotes[journalFreeLineKey(day,field.id)]);
+    const text=noteText(report.dayNotes[journalPageKey(day)]);
+    const sections=journalPageSections(report.dayNotes,day,journalCatalog).flatMap(field=>{
+      const body=noteText(report.dayNotes[journalFieldKey(day,field.id)] ?? report.dayNotes[journalFreeLineKey(day,field.id)]);
       return body?[{...field,body}]:[];
     });
-    const mood=readJournalMood(day,state.dayNotes[journalMoodKey(day)] ?? "");
+    const mood=readJournalMood(day,report.dayNotes[journalMoodKey(day)] ?? "");
     return {day,text,sections,mood};
   }).filter(entry=>entry.text || entry.sections.length || entry.mood):[];
   const tabs = life ? lifeTabs(life) : [];
-  const categories = life
+  const categories = reportLife
     ? [
-        ...tabs
+        ...lifeTabs(reportLife)
           .filter(([key]) => !["food", "weather", "goals"].includes(key))
           .map(([id, name]) => ({ id, name })),
-        ...(life.goalCategories || []),
-      ].filter((g) => !life.hiddenGoalCategories?.includes(g.id))
+        ...(reportLife.goalCategories || []),
+      ].filter((g) => !reportLife.hiddenGoalCategories?.includes(g.id))
     : [];
-  const goals = life
+  const goals = reportLife
     ? categories.flatMap((g) => {
-        const target = goalTarget(life, g.id, period.kind, period.anchor);
+        const target = goalTarget(reportLife, g.id, period.kind, period.anchor);
         return target
           ? [
               {
@@ -211,11 +244,11 @@ export default function PeriodReview({
                 progress: goalProgress(
                   g,
                   target,
-                  state.todos,
-                  state.events,
+                  report.todos,
+                  report.events,
                   range,
                   new Date(),
-                  life.rhythms,
+                  reportLife.rhythms,
                 ),
               },
             ]
@@ -512,8 +545,22 @@ export default function PeriodReview({
             ) : (
               !error && <p>Ziele werden geladen …</p>
             )}
+            {archiveError && <p className="review-error" role="alert">{archiveError}</p>}
             <footer>
-              <span>Alles wird automatisch gespeichert.</span>
+              {completedWeek ? <button type="button" className="review-archive" disabled={archiveBusy || !!storedWeek?.archived}
+                onClick={async()=>{
+                  setArchiveBusy(true);setArchiveError("");
+                  try {
+                    const value=await retrieveWeek(completedWeek,true);
+                    setStored(value);
+                    onArchive(completedWeek);
+                  } catch(error) {
+                    setArchiveError((error as Error).message);
+                  } finally {
+                    setArchiveBusy(false);
+                  }
+                }}><Archive size={15}/> {storedWeek?.archived ? "Archiviert" : "Archivieren"}</button> :
+                <span>Alles wird automatisch gespeichert.</span>}
               <button className="primary" disabled={busy} onClick={close}>
                 Bereit für Neues <ArrowRight size={15} />
               </button>

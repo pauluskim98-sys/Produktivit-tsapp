@@ -20,8 +20,14 @@ export function toMinutes(time: string): number {
 export function toTime(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
+export function appointmentDurationLabel(duration: number) {
+  const hours = Math.floor(duration / 60);
+  const minutes = duration % 60;
+  return [hours ? hours + " Std." : "", minutes || !hours ? minutes + " Min." : ""].filter(Boolean).join(" ");
+}
+
 export function appointmentTimeLabel(start:string,duration:number,end=toTime((toMinutes(start)+duration)%1440)) {
-  return `${start} – ${end} · ${duration} Min.`;
+  return `${start} – ${end} · ${appointmentDurationLabel(duration)}`;
 }
 export function dayDistance(start: string, end: string): number {
   return Math.round(

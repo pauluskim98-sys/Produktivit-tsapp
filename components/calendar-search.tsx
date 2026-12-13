@@ -42,7 +42,7 @@ export default function CalendarSearch({inputRef, query, onQuery, todos, events,
     const now=new Date();
     const today=dateKey(now);
     const entries:CalendarSearchResult[]=[
-      ...todos.map(todo=>{
+      ...todos.filter(todo=>todo.title.trim()).map(todo=>{
         const day=taskDay(todo);
         return {
         id:todo.id,title:todo.title,day,due:isDateKey(todo.deadline)?todo.deadline:undefined,time:todo.time,calendar:"LifeMap",

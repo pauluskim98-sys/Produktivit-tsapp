@@ -4,6 +4,7 @@ import { taskSegment, toMinutes, toTime } from "./schedule.ts";
 import { zoneOccurs, type CalendarZone } from "./calendar-zones.ts";
 import { isFlexibleTask } from "./planner-day.ts";
 import { taskPriority } from "./task-colors.ts";
+import { eventTimeBlocks } from "./calendar/event-edit.ts";
 
 export const AUTO_SCHEDULE_START = 8 * 60;
 export const AUTO_SCHEDULE_END = 22 * 60;
@@ -81,9 +82,8 @@ export function autoSchedule(
               allDay = true;
             continue;
           }
-          const a = +new Date(e.start),
-            b = +new Date(e.end);
-          if (a < dayEnd && b > dayStart) {
+          for (const {start:a,end:b} of eventTimeBlocks(e)) {
+            if (a >= dayEnd || b <= dayStart) continue;
             const startDate = new Date(a),
               endDate = new Date(b);
             intervals.push({

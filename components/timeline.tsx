@@ -21,10 +21,11 @@ import { eventFlag, taskColorStyle, taskFlag, taskPriority } from "@/lib/task-co
 import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
 import { dateKey, addDays } from "@/lib/dates";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
-import { resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
+import { eventTimeBlocks, resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import {
   creationRange as rawCreationRange,
   appointmentTimeLabel,
+  appointmentDurationLabel,
   MINUTE_HEIGHT,
   gridMinute as rawGridMinute,
   clockMinute as rawClockMinute,
@@ -66,6 +67,7 @@ export type PendingCreation = {
   time: string;
   duration: number;
   days: string[];
+  pauseTaskId?:string;
 };
 interface Props {
   days: Date[];
@@ -134,19 +136,22 @@ export function dragStartMinute(
         : 0),
   );
 }
-function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected,onOpen,onSchedule,onAttend}:{
-  event:CalendarEvent;day:string;start:number;end:number;lane:number;lanes:number;scale:number;color:string;
+function ImportedTimedEvent({event,block,day,start,end,lane,lanes,scale,color,selected,onOpen,onSchedule,onAttend}:{
+  event:CalendarEvent;block:{start:number;end:number};day:string;start:number;end:number;lane:number;lanes:number;scale:number;color:string;
   selected:boolean;onOpen:Props["onEvent"];onSchedule:Props["onEventSchedule"];
   onAttend:Props["onEventAttend"];
 }){
   const first=new Date(event.start),last=new Date(event.end);
-  const origin=first.getHours()*60+first.getMinutes();
-  const ending=last.getHours()*60+last.getMinutes();
-  const ownsStart=dateKey(first)===day && start===origin;
-  const ownsEnd=(dateKey(last)===day && end===ending) ||
-    (end===1440 && ending===0 && dateKey(addDays(last,-1))===day);
+  const firstVisible=new Date(block.start),lastVisible=new Date(block.end);
+  const blocks=eventTimeBlocks(event);
+  const origin=firstVisible.getHours()*60+firstVisible.getMinutes();
+  const ending=lastVisible.getHours()*60+lastVisible.getMinutes();
+  const ownsStart=block.start===blocks[0]?.start && dateKey(firstVisible)===day && start===origin;
+  const ownsEnd=block.end===blocks.at(-1)?.end && ((dateKey(lastVisible)===day && end===ending) ||
+    (end===1440 && ending===0 && dateKey(addDays(lastVisible,-1))===day));
   const {setNodeRef,listeners,attributes,isDragging}=useDraggable({
-    id:`calendar-event:${event.id}:${day}`,data:{calendarEventId:event.id,timed:true,day},disabled:!ownsStart,
+    id:`calendar-event:${event.id}:${day}:${start}`,
+    data:{calendarEventId:event.id,timed:true,day,travelBefore:(first.valueOf()-block.start)/60000},disabled:!ownsStart,
   });
   const resizeGesture=useRef<AbortController|null>(null);
   useEffect(()=>()=>resizeGesture.current?.abort(),[]);
@@ -154,9 +159,12 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
   const [saving,setSaving]=useState(false);
   const startShift=preview ? (Date.parse(preview.start)-first.valueOf())/60000 : 0;
   const endShift=preview ? (Date.parse(preview.end)-last.valueOf())/60000 : 0;
-  const shownStart=Math.max(360,Math.min(1440,start+startShift));
-  const shownEnd=Math.min(1440,end+endShift);
-  const timing=importedAppointmentTimeLabel(preview ?? event);
+  const shownStart=Math.max(360,Math.min(1440,start+(ownsStart?startShift:0)));
+  const shownEnd=Math.min(1440,end+(ownsEnd?endShift:0));
+  const timing=importedAppointmentTimeLabel(preview ? {
+    start:new Date(block.start+(ownsStart?startShift*60000:0)).toISOString(),
+    end:new Date(block.end+(ownsEnd?endShift*60000:0)).toISOString(),
+  } : {start:new Date(block.start).toISOString(),end:new Date(block.end).toISOString()});
   async function commit(change:EventSchedule){
     setSaving(true);
     try {await onSchedule(event,change);}
@@ -213,9 +221,10 @@ function ImportedTimedEvent({event,day,start,end,lane,lanes,scale,color,selected
       opacity:isDragging?0:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
     <span className="calendar-time-caption" data-changing={!!preview || undefined}>{timing}</span>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
-      title={`${event.title}\n${first.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}–${last.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}\n${event.location}`}>
+      title={`${event.title}\n${timing}\n${event.location}`}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
     </button>
+    <span className="appointment-pause-strip" data-pause-task={event.id} title="Für eine Pause ziehen und „Pause“ eingeben" />
     {event.optional ? <AttendanceCheck event={event} onAttend={onAttend}/> : <>
       {ownsStart && handle("start")}
       {ownsEnd && handle("end")}
@@ -496,7 +505,7 @@ function TimedTask({
         "--calendar-group-color":todo.calendarGroupColor,
       } as React.CSSProperties}
       data-task-id={todo.id}
-      title={`${todo.title}\n${todo.time}–${endText}\n${todo.duration || 60} Minuten · Wegzeit ${(todo.travelBefore || 0) + (todo.travelAfter || 0)} Min. · Gesamt ${(todo.duration || 60) + (todo.travelBefore || 0) + (todo.travelAfter || 0)} Min.`}
+      title={`${todo.title || "Termin ohne Titel"}\n${appointmentTimeLabel(todo.time,todo.duration || 60,endText)}`}
     >
       <span className="calendar-time-caption" data-changing={!!preview || undefined}>
         {appointmentTimeLabel(shown.time,shown.duration || 60)}
@@ -532,15 +541,15 @@ function TimedTask({
         {...attributes}
         {...listeners}
         onClick={() => onOpen(todo.id)}
-        aria-label={`${todo.title}, ${shown.time}, ${shown.duration || 60} Minuten`}
+        aria-label={`${todo.title || "Termin ohne Titel"}, ${shown.time}, ${appointmentDurationLabel(shown.duration || 60)}`}
       >
-        <TaskPersonAvatar todo={todo} small />
-        <TaskPicture todo={todo} />
+        {todo.title && <><TaskPersonAvatar todo={todo} small /><TaskPicture todo={todo} /></>}
         <FitTitle>
           {segment?.continuesBefore ? "↳ " : ""}
           {todo.title}
         </FitTitle>
       </button>
+      <span className="appointment-pause-strip" data-pause-task={todo.id} title="Für eine Pause ziehen und „Pause“ eingeben" />
       {onImportance && <TaskImportanceButtons onChange={(important)=>onImportance(todo,important)}/>}
       {!segment?.continuesAfter &&
         displayedEnd === (segment?.end ?? end) &&
@@ -588,6 +597,7 @@ function TimeColumn({
     end: number;
     todo?: Todo;
     event?: CalendarEvent;
+    block?:{start:number;end:number};
     unscheduled?: Todo[];
     offset?: number;
   }[] = [];
@@ -604,17 +614,17 @@ function TimeColumn({
   const midnight = new Date(`${day}T00:00:00`),
     nextMidnight = new Date(midnight);
   nextMidnight.setDate(nextMidnight.getDate() + 1);
-  for (const event of events) {
-    if (event.allDay) continue;
-    const start = new Date(event.start),
-      end = new Date(event.end);
-    if (start >= nextMidnight || end <= midnight) continue;
-    items.push({
-      id: event.id,
-      start: start < midnight ? 0 : start.getHours() * 60 + start.getMinutes(),
-      end: end >= nextMidnight ? 1440 : end.getHours() * 60 + end.getMinutes(),
-      event,
-    });
+  for (const event of events.filter(item=>!item.allDay)) {
+    for (const block of eventTimeBlocks(event)) {
+      const start = new Date(block.start), end = new Date(block.end);
+      if (start >= nextMidnight || end <= midnight) continue;
+      items.push({
+        id: event.id,
+        start: start < midnight ? 0 : start.getHours() * 60 + start.getMinutes(),
+        end: end >= nextMidnight ? 1440 : end.getHours() * 60 + end.getMinutes(),
+        event, block,
+      });
+    }
   }
   const segments = items.flatMap((item) =>
       item.event
@@ -711,8 +721,7 @@ function TimeColumn({
           .filter(
             (e) =>
               !e.allDay &&
-              new Date(e.start) < new Date(`${day}T06:00:00`) &&
-              new Date(e.end) > midnight,
+              eventTimeBlocks(e).some(block=>block.start < +new Date(`${day}T06:00:00`) && block.end > +midnight),
           )
           .map((e) => (
             <div key={e.id} className="optional-event-row" data-optional-event={e.optional || undefined}>
@@ -753,7 +762,7 @@ function TimeColumn({
             }
           />
         ) : (
-          <ImportedTimedEvent key={item.id} event={item.event!} day={day} start={item.start}
+          <ImportedTimedEvent key={item.id} event={item.event!} block={item.block!} day={day} start={item.start}
             end={item.end} lane={item.lane} lanes={item.lanes} scale={scale}
             color={eventPresentation(item.event!,colors[item.event!.connectionId]).color}
             selected={selected===item.event!.id || !!selectedIds?.includes(item.event!.id)}
@@ -823,6 +832,7 @@ export default function Timeline(props: Props) {
     endDay: string;
     current: number;
     moved: boolean;
+    pauseTaskId?:string;
   };
   const drawing = useRef<Draw | null>(null);
   const [draft, setDraft] = useState<Draw | null>(null);
@@ -919,8 +929,9 @@ export default function Timeline(props: Props) {
         }
         const target=e.target as HTMLElement;
         const column=target.closest<HTMLElement>("[data-day-grid]");
+        const pauseTaskId=target.closest<HTMLElement>("[data-pause-task]")?.dataset.pauseTask;
         if(e.button!==0 || !column || target.closest(".calendar-zone-label") ||
-          (!props.zoneMode && !target.closest(".time-slot")))return;
+          (!props.zoneMode && !pauseTaskId && !target.closest(".time-slot")))return;
         if(props.zoneMode){e.preventDefault();e.stopPropagation();}
         e.currentTarget.focus({preventScroll:true});
         const anchor = (e.clientY - column.getBoundingClientRect().top) / scale;
@@ -934,6 +945,7 @@ export default function Timeline(props: Props) {
           day: column.dataset.dayGrid!,
           endDay: column.dataset.dayGrid!,
           moved: false,
+          pauseTaskId,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
@@ -991,12 +1003,15 @@ export default function Timeline(props: Props) {
                 day <= [final.day, final.endDay].sort()[1],
             );
           props.onCreate(days[0], range.time, range.duration, days, true,{
-            days,start:range.start,time:range.time,duration:range.duration,
+            days,start:range.start,time:range.time,duration:range.duration,pauseTaskId:final.pauseTaskId,
           },{x:e.clientX,y:e.clientY});
         } else {
           // Pointer capture targets the container on release, so handle taps here.
           suppressClick.current = true;
-          props.onCreate(d.day, scheduleAt(clockMinute(d.anchor)).time, 60, undefined, false, undefined,{x:e.clientX,y:e.clientY});
+          const event=d.pauseTaskId ? props.events.find(event=>event.id===d.pauseTaskId) : undefined;
+          if(event)props.onEvent(event);
+          else if(d.pauseTaskId)props.onOpen(d.pauseTaskId);
+          else props.onCreate(d.day, scheduleAt(clockMinute(d.anchor)).time, 60, undefined, false, undefined,{x:e.clientX,y:e.clientY});
         }
       }}
       onPointerCancel={() => {

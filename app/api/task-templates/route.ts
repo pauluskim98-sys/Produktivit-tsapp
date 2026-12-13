@@ -18,7 +18,7 @@ async function handleGET(request:Request) {
     const rows=db.prepare("SELECT id,title,createdAt,seriesId,settings FROM AppointmentTemplateHistory WHERE createdAt>=?")
       .all(cutoff.toISOString()) as (Omit<AppointmentTemplateSnapshot,"settings"> & {settings:string})[];
     const recorded=new Set(rows.map(row=>row.id));
-    const existing=getTodos().filter(todo=>!recorded.has(todo.id) && todo.plannedDate && Date.parse(todo.createdAt)>=cutoff.valueOf());
+    const existing=getTodos().filter(todo=>!recorded.has(todo.id) && todo.plannedDate && !todo.tags.includes("calendar:pause-part") && Date.parse(todo.createdAt)>=cutoff.valueOf());
     return Response.json(appointmentTemplates([
       ...rows.map(row=>({...row,settings:JSON.parse(row.settings)})),
       ...existing.map(todo=>({...todo,settings:templateSettings(todo)})),
