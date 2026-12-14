@@ -98,6 +98,8 @@ import { eventPresentation } from "@/lib/subjects";
 import AiPlanner, { AiConnection } from "./ai-planner";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAnchoredCalendarPanel } from "./use-anchored-calendar-panel";
+import AppointmentScopeDialog from "./appointment-scope-dialog";
+import { isNotepadShortcut } from "@/lib/notepad-shortcut";
 import {
   DndContext,
   MeasuringStrategy,
@@ -493,7 +495,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   };
   const history = useRef<Change[][]>([]);
   const [historyCount, setHistoryCount] = useState(0);
-  const [deleteSeries, setDeleteSeries] = useState<Todo | null>(null);
+  const [deleteSeries, setDeleteSeries] = useState<{todo:Todo;anchor:CalendarPointer|null} | null>(null);
   useEffect(() => {
     const uninstall = installHistory();
     const refresh = () => {
@@ -915,6 +917,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   const notesBeforeCreation = useRef(false);
   const notesClickCandidate = useRef(false);
   const [notesPosition, setNotesPosition] = useState<"below" | "open" | "closing">("below");
+  const [notesShortcutRaised,setNotesShortcutRaised]=useState(false);
   useEffect(() => {
     if (!document.documentElement.classList.contains("lifemap-notes-frame")) return;
     setNotesPosition("open");
@@ -928,7 +931,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     report();
     return () => observer.disconnect();
   }, []);
-  const visibleNotesPosition = newOpen && notesPosition==="open" ? "below" : notesPosition;
+  const visibleNotesPosition = newOpen && !notesShortcutRaised && notesPosition==="open" ? "below" : notesPosition;
   useEffect(()=>{
     if(notesPosition!=="closing")return;
     const fallback=window.setTimeout(()=>setNotesPosition(current=>current==="closing"?"below":current),240);
@@ -1101,11 +1104,30 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   },[refreshNative]);
   const calendarSettings=calendarSettingsId==="lifemap"?nativeCalendar:state.connections.find((item)=>item.id===calendarSettingsId);
   useDialog(!!calendarSettings,calendarSettingsId || "");
-  const toggleNotes = () => {
+  const toggleNotes = (shortcut=false) => {
     setPasteTarget(null);
     if(notesPosition==="open"||newOpen){notesBeforeCreation.current=false;notesClickCandidate.current=false;}
-    setNotesPosition((position)=>position==="open"?"closing":"open");
+    if(visibleNotesPosition==="open")setNotesPosition("closing");
+    else {
+      setNotesShortcutRaised(shortcut && (newOpen || !!document.querySelector('[aria-modal="true"],.journal-layer')));
+      setNotesPosition("open");
+    }
   };
+  useEffect(()=>{
+    if(notesPosition==="below")setNotesShortcutRaised(false);
+  },[notesPosition]);
+  useEffect(()=>{
+    const notesKey=(event:KeyboardEvent)=>{
+      if(!isNotepadShortcut(event))return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(event.repeat)return;
+      if(document.documentElement.classList.contains("lifemap-notes-frame"))
+        window.parent.postMessage("lifemap-close-notes",location.origin);
+      else toggleNotes(true);
+    };
+    window.addEventListener("keydown",notesKey,true);
+    return ()=>window.removeEventListener("keydown",notesKey,true);
+  },[visibleNotesPosition,notesPosition,newOpen]);
   const toggleZones = () => {
     if (!zoneMode && (overview==="month" || overview==="year")) {
       setOverview(null);
@@ -1465,25 +1487,11 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         ).catch(handleError);
       else setToast({ text: "Zuerst eine Stelle im Kalender auswählen." });
     };
-    const notesKey=(event:KeyboardEvent)=>{
-      if((event.code!=="Space" && event.key!==" ") || event.ctrlKey || event.altKey || event.metaKey ||
-        dragged || !(event.target instanceof HTMLElement) ||
-        event.target.closest("input,textarea,select,[contenteditable]") ||
-        document.querySelector('[role="dialog"],[role="menu"]'))return;
-      event.preventDefault();event.stopImmediatePropagation();
-      if (document.documentElement.classList.contains("lifemap-notes-frame")) {
-        if (!event.repeat) window.parent.postMessage("lifemap-close-notes", location.origin);
-        return;
-      }
-      if(!event.repeat)toggleNotes();
-    };
-    window.addEventListener("keydown", notesKey,true);
     window.addEventListener("keydown", key);
     document.addEventListener("copy", copy);
     document.addEventListener("cut", copy);
     document.addEventListener("paste", paste);
     return () => {
-      window.removeEventListener("keydown",notesKey,true);
       window.removeEventListener("keydown", key);
       document.removeEventListener("copy", copy);
       document.removeEventListener("cut", copy);
@@ -1542,6 +1550,15 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     };
   }, [selectedIds, state.todos, state.events, calendarEventEdit, calendarDeleteOnly]);
   const lastCalendarClick=useRef<{x:number;y:number}>(null);
+  useEffect(()=>{
+    const remember=(event:PointerEvent)=>{lastCalendarClick.current={x:event.clientX,y:event.clientY};};
+    window.addEventListener("pointerdown",remember,true);
+    window.addEventListener("pointerup",remember,true);
+    return ()=>{
+      window.removeEventListener("pointerdown",remember,true);
+      window.removeEventListener("pointerup",remember,true);
+    };
+  },[]);
   const [seriesQuestion, setSeriesQuestion] = useState<{
     title: string;
     deleting: boolean;
@@ -1561,10 +1578,6 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     },
     [],
   );
-  useDialog(!!seriesQuestion,"calendar-series-scope");
-  useDialog(!!deleteSeries,"calendar-delete-scope");
-  const seriesPanel=useAnchoredCalendarPanel(seriesQuestion?.anchor);
-  const deleteSeriesPanel=useAnchoredCalendarPanel(deleteSeries ? lastCalendarClick.current : null);
   const askSeries = (title: string,deleting=false,multiple=false) =>
     new Promise<boolean | null>((resolve) =>
       setSeriesQuestion({ title, deleting, multiple, resolve, anchor:lastCalendarClick.current }),
@@ -1750,7 +1763,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
   };
   const remove = async (todo: Todo) => {
     if (todo.seriesId) {
-      setDeleteSeries(todo);
+      setDeleteSeries({todo,anchor:lastCalendarClick.current});
       return;
     }
     try {
@@ -2539,14 +2552,6 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       data-desktop-ready={!loading || undefined}
       tabIndex={-1}
       {...areaSelection.bind}
-      onPointerDownCapture={event=>{
-        lastCalendarClick.current={x:event.clientX,y:event.clientY};
-        areaSelection.bind.onPointerDownCapture(event);
-      }}
-      onPointerUp={event=>{
-        lastCalendarClick.current={x:event.clientX,y:event.clientY};
-        areaSelection.bind.onPointerUp(event);
-      }}
       onContextMenu={(event) => {
         if (event.defaultPrevented) return;
         const target = event.target as Element;
@@ -2817,6 +2822,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             <div className="planner-toolbar">
               <div className="calendar-toolbar-leading">
               <div className="week-nav">
+                <button type="button" className="calendar-step-button" aria-label="Vorheriger Kalenderzeitraum"
+                  title="Vorheriger Kalenderzeitraum" onClick={()=>{setDatePreview(null);navigate(-1);}}><ArrowLeft size={16}/></button>
                 <h2
                   className="overview-nav date-navigation"
                   {...datePreviewHover}
@@ -2897,6 +2904,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                     </div>
                   )}
                 </h2>
+                <button type="button" className="calendar-step-button" aria-label="Nächster Kalenderzeitraum"
+                  title="Nächster Kalenderzeitraum" onClick={()=>{setDatePreview(null);navigate(1);}}><ArrowRight size={16}/></button>
                 {overview === null && (
                   <span className="week-badge">KW {weekNumber(start)}</span>
                 )}
@@ -3127,7 +3136,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               />
             )}
             <div className="notepad-flow-marker" ref={notesFlowRef} aria-hidden="true"/>
-            <section ref={notesPanelRef} tabIndex={-1} className={`calendar-bottom-notes notes-${visibleNotesPosition}`} aria-label="Kalendernotizen" inert={visibleNotesPosition==="closing"}
+            <section ref={notesPanelRef} tabIndex={-1} className={`calendar-bottom-notes notes-${visibleNotesPosition}`}
+              data-shortcut-raised={notesShortcutRaised || undefined} aria-label="Kalendernotizen" inert={visibleNotesPosition==="closing"}
               onAnimationEnd={(event)=>{
                 if(event.target===event.currentTarget && event.animationName==="notes-slide-out")
                   setNotesPosition((position)=>position==="closing"?"below":position);
@@ -3155,7 +3165,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               />
               {!notebookMap && (currentNotebookLayout.kind==="journal" ?
                 <div className="notebook-journal-slot note-text-column">
-                  {!journalDate && renderJournal(notebookJournalDate ?? anchor,true)}
+                  {(!journalDate || notesShortcutRaised) && renderJournal(notebookJournalDate ?? anchor,true)}
                 </div> : <NotebookColumns key={plannerNoteKey} layout={currentNotebookLayout}
                 onChange={next=>changeNotebookLayout(plannerNoteKey,next)}
                 onSettings={setColumnSettings}
@@ -3590,7 +3600,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         onClose={()=>setZoneEdit(null)}
         onSave={async(zone)=>setZones((await api("/api/zones",{action:"save",zone})).zones)}
         onDelete={async()=>setZones((await api("/api/zones",{action:"delete",id:zoneEdit.id})).zones)}/>}
-      {calendarSettings && <CalendarOptions key={calendarSettings.id} connection={calendarSettings}
+      {calendarSettings && <CalendarOptions key={calendarSettings.id} connection={calendarSettings} anchor={lastCalendarClick.current}
         onRefresh={async()=>{await Promise.all([load(),refreshNative()]);}} onClose={()=>setCalendarSettingsId(null)}/>}
       {calendarEventEdit && <CalendarEventEditor key={`${calendarEventEdit.id}:${calendarDeleteOnly}:${calendarScheduleDraft?.id ?? ""}`} event={calendarEventEdit} deleteOnly={calendarDeleteOnly} getAnchor={()=>lastCalendarClick.current}
         pendingSchedule={calendarScheduleDraft?.id===calendarEventEdit.id?calendarScheduleDraft.schedule:undefined}
@@ -3621,115 +3631,19 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           }}
         />
       )}
-      {seriesQuestion && (
-        <div className="detail-backdrop" style={{ zIndex: 160 }}>
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Wiederholung ändern"
-            ref={seriesPanel}
-            onKeyDown={event=>{
-              if(event.key==="Escape"){
-                event.preventDefault();event.stopPropagation();
-                event.currentTarget.querySelector<HTMLButtonElement>(".icon-button")?.click();
-              }
-              if(!["ArrowUp","ArrowDown"].includes(event.key))return;
-              const options=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".secondary-button"));
-              const index=options.indexOf(document.activeElement as HTMLButtonElement);
-              event.preventDefault();
-              options[(index+(event.key==="ArrowDown"?1:options.length-1)+options.length)%options.length]?.focus();
-            }}
-            className="series-delete"
-          >
-            <button
-              className="icon-button"
-              aria-label="Rückfrage schließen"
-              onClick={() => {
-                seriesQuestion.resolve(null);
-                setSeriesQuestion(null);
-              }}
-            >
-              <X size={18} />
-            </button>
-            <h3>{seriesQuestion.deleting?"Welche Termine löschen?":"Änderung übernehmen für …"}</h3>
-            <p>{seriesQuestion.title}</p>
-            {[false, true].map((all) => (
-              <button
-                key={String(all)}
-                data-initial-focus={!all || undefined}
-                className="secondary-button"
-                onClick={() => {
-                  seriesQuestion.resolve(all);
-                  setSeriesQuestion(null);
-                }}
-              >
-                {all ? "Alle wiederholten Termine" : seriesQuestion.multiple?"Nur ausgewählte Termine":"Nur diesen Termin"}
-              </button>
-            ))}
-          </section>
-        </div>
-      )}
-      {deleteSeries && (
-        <div className="detail-backdrop" style={{ zIndex: 120 }}>
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Termingruppe löschen"
-            ref={deleteSeriesPanel}
-            onKeyDown={event=>{
-              if(event.key==="Escape"){
-                event.preventDefault();event.stopPropagation();
-                event.currentTarget.querySelector<HTMLButtonElement>(".icon-button")?.click();
-              }
-              if(!["ArrowUp","ArrowDown"].includes(event.key))return;
-              const options=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".secondary-button"));
-              const index=options.indexOf(document.activeElement as HTMLButtonElement);
-              event.preventDefault();
-              options[(index+(event.key==="ArrowDown"?1:options.length-1)+options.length)%options.length]?.focus();
-            }}
-            className="series-delete"
-          >
-            <button
-              className="icon-button"
-              aria-label="Löschfenster schließen"
-              onClick={() => setDeleteSeries(null)}
-            >
-              <X size={18} />
-            </button>
-            <h3>Welche Termine löschen?</h3>
-            <p>{deleteSeries.title}</p>
-            {[
-              ["one", "Nur diesen Termin"],
-              ["all", "Alle wiederholten Termine"],
-            ].map(([scope, label]) => (
-              <button
-                key={scope}
-                data-initial-focus={scope==="one" || undefined}
-                className="secondary-button"
-                onClick={async () => {
-                  try {
-                    await mutate(
-                      scope === "one"
-                        ? { action: "delete", id: deleteSeries.id }
-                        : {
-                            action: "deleteSeries",
-                            id: deleteSeries.id,
-                            scope,
-                          },
-                    );
-                    setDeleteSeries(null);
-                    setSelected(null);
-                  } catch (e) {
-                    handleError(e);
-                  }
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </section>
-        </div>
-      )}
+      {seriesQuestion && <AppointmentScopeDialog title={seriesQuestion.title} anchor={seriesQuestion.anchor}
+        deleting={seriesQuestion.deleting} allLabel="Alle wiederholten Termine"
+        oneLabel={seriesQuestion.multiple ? "Nur ausgewählte Termine" : undefined}
+        onChoose={all=>{seriesQuestion.resolve(all);setSeriesQuestion(null);}}
+        onClose={()=>{seriesQuestion.resolve(null);setSeriesQuestion(null);}}/>}
+      {deleteSeries && <AppointmentScopeDialog title={deleteSeries.todo.title} anchor={deleteSeries.anchor}
+        deleting allLabel="Alle wiederholten Termine" onClose={()=>setDeleteSeries(null)}
+        onChoose={async all=>{
+          const id=deleteSeries.todo.id;
+          await mutate(all ? {action:"deleteSeries",id,scope:"all"} : {action:"delete",id},false);
+          setDeleteSeries(null);
+          setSelected(null);
+        }}/>}
       {toast && (
         <div className="toast" role="status">
           <Check size={16} />
@@ -5381,6 +5295,19 @@ function TodoChat({
     </div>
   );
 }
+function DesktopAccountActions({online}:{online:boolean}) {
+  const [send,setSend]=useState<((action:string)=>void)|null>(null);
+  useEffect(()=>{
+    const host=(window as Window & {chrome?:{webview?:{postMessage:(action:string)=>void}}}).chrome?.webview;
+    if(host)setSend(()=> (action:string)=>host.postMessage(action));
+  },[]);
+  if(!send)return null;
+  return <button type="button" className="secondary-button"
+    onClick={()=>send(online ? "lifemap-account-local" : "lifemap-account-online")}>
+    {online ? "Lokale LifeMap öffnen" : "Mit Google online öffnen …"}
+  </button>;
+}
+
 function Settings({
   privateAccount,
   reminders,
@@ -5447,6 +5374,7 @@ function Settings({
               <button type="submit" className="secondary-button">Abmelden</button>
             </form>
           ) : <p>Lokale Nutzung</p>}
+          <DesktopAccountActions online={privateAccount}/>
         </details>
         <h3>Kalender</h3>
         <div className="connection-list">

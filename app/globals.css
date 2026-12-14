@@ -8767,8 +8767,8 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   background:none;color:inherit;cursor:pointer;
 }
 
-.detail-backdrop .series-delete.calendar-anchored-choice,
-.modal-backdrop .calendar-event-editor.calendar-anchored-choice {
+.appointment-scope-dialog.calendar-anchored-choice,
+.modal-backdrop :is(.calendar-event-editor,.calendar-options).calendar-anchored-choice {
   position:fixed;
   margin:0;
   max-width:calc(100vw - 24px);
@@ -8864,21 +8864,23 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .timed-task :is(.resize-handle,.side-handle),
 .imported-timed-event .resize-handle {background:transparent;box-shadow:none;}
 .timed-task .resize-handle, .imported-timed-event .resize-handle {
-  left:8px;
-  right:8px;
+  left:min(12px,22%);
+  right:min(12px,22%);
   width:auto;
-  height:min(8px,30%);
+  height:calc(min(13px,32%) + 4px);
   z-index:7;
   cursor:ns-resize;
 }
+.timed-task .resize-start, .imported-timed-event .resize-start {margin-top:-4px;}
+.timed-task .resize-end, .imported-timed-event .resize-end {margin-bottom:-4px;}
 .timed-task .side-handle {
   top:0;
   bottom:0;
-  width:min(11px,30%);
+  width:calc(min(16px,24%) + 3px);
   cursor:ew-resize;
 }
-.timed-task .side-left {left:-3px;}
-.timed-task .side-right {right:-1px;}
+.timed-task .side-left {left:-5px;}
+.timed-task .side-right {right:-3px;}
 .planner-selection-menu[data-calendar-menu] .color-picker {
   display:grid;
   grid-template-columns:repeat(8,24px);
@@ -8899,30 +8901,73 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 .mood-tracker-day > label input {font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:3px 4px;}
 .mood-tracker-day .journal-mood-points {margin-bottom:6px;}
 
+.journal-pinned-arrows {position:fixed;z-index:1790;}
 .journal-date-arrow[data-arrow-pinned] {
-  position:fixed;z-index:1790;display:grid;place-items:center;
+  position:absolute;top:0;display:grid;place-items:center;
   background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;
-  opacity:0;transition:opacity 160ms ease;
 }
-.journal-date-arrow[data-arrow-pinned]:is(:hover,:focus-visible) {opacity:1;}
+.journal-pinned-arrows .journal-date-arrow:hover {background:var(--green-soft);}
+.lifemap-notes-frame :is(.journal-pinned-arrows,.journal-date-grid[data-period="year"]),
+.lifemap-notes-frame :is(.journal-pinned-arrows,.journal-date-grid[data-period="year"]) * {visibility:visible;}
+.calendar-bottom-notes:is(.notes-open,.notes-closing)[data-shortcut-raised] {z-index:1100;}
+.appointment-scope-backdrop {z-index:180;}
+.appointment-scope-dialog {
+  width:min(360px,calc(100vw - 24px));
+  margin:auto;
+  padding:15px 16px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--surface);
+  color:var(--ink);
+  box-shadow:0 12px 35px #0003;
+}
+.appointment-scope-dialog h3 {margin:0;font-size:1rem;}
+.appointment-scope-dialog > p {margin:5px 0 10px;color:var(--muted);overflow-wrap:anywhere;}
+.appointment-scope-dialog fieldset label {padding:8px;border-radius:6px;}
+.appointment-scope-dialog fieldset label:is(:hover,:focus-within) {background:var(--green-soft);}
+.appointment-scope-actions {display:flex;justify-content:flex-end;gap:7px;margin-top:8px;}
 .date-navigation:has(.header-date-preview)::before,
 .journal-date:has(.journal-date-grid)::before {
   content:"";position:absolute;inset:-8px;z-index:-1;
 }
 .date-navigation > button, .journal-date > button:not(.journal-date-arrow) {margin-block:-4px;padding-block:4px;}
-.journal-date-grid[data-period],
-.journal-date-grid[data-period="year"] {display:block;width:min(560px,calc(100vw - 28px));}
+.calendar-step-button {
+  display:grid;place-items:center;min-width:29px;height:29px;padding:3px;
+  border:1px solid transparent;border-radius:7px;background:transparent;color:var(--ink);
+}
+.calendar-step-button:is(:hover,:focus-visible) {background:var(--green-soft);border-color:var(--line);}
+.journal-date-grid[data-period] {display:block;width:min(560px,calc(100vw - 28px));}
+.journal-date-grid[data-period="year"] {
+  position:fixed;inset:auto;z-index:1750;
+  width:min(820px,calc(100vw - 24px));max-height:none;overflow:visible;
+  padding:8px;box-shadow:0 12px 30px #0002;
+  --journal-year-cell:clamp(10px,2.4dvh,22px);
+}
 .journal-date-grid .calendar-overview {max-width:100%;}
-.journal-date-grid .annual-overview {grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
+.journal-date-grid .annual-overview {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;}
+.journal-date-grid[data-period="year"] .annual-overview {max-height:none;overflow:visible;padding:0;border-bottom:0;}
 .journal-date-grid .mini-month-grid {min-width:0;}
 .journal-date-grid .mini-date {min-width:0;min-height:22px;}
 .journal-date-grid .mini-date > button {min-width:0;padding:1px;font-size:10px;}
-.journal-date-grid .mini-dots {pointer-events:none;}
+.journal-date-grid[data-period="year"] .year-month {padding:3px;}
+.journal-date-grid[data-period="year"] .mini-month-grid {gap:0;grid-template-rows:repeat(7,var(--journal-year-cell));}
+.journal-date-grid[data-period="year"] .mini-date {height:auto;min-height:0;}
+.journal-date-grid[data-period="year"] .mini-date > button,
+.journal-date-grid[data-period="year"] .overview-weekday {height:100%;min-height:0;line-height:1;font-size:clamp(8px,1.55dvh,11px);}
+.journal-date-grid[data-period="year"] .mini-month h3 {margin:0;font-size:clamp(9px,1.7dvh,13px);}
+.journal-date-grid[data-period="year"] .overview-month-link {padding:1px;}
+@media(max-width:620px){
+  .journal-date-grid[data-period="year"] {--journal-year-cell:clamp(9px,2.05dvh,19px);}
+  .journal-date-grid .annual-overview {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+.mini-calendar-activity {
+  position:absolute;bottom:2px;left:50%;translate:-50% 0;width:8px;height:2px;
+  background:var(--green);opacity:.5;border-radius:2px;pointer-events:none;
+}
+.mini-date[data-task-flag="red"] .mini-calendar-activity {background:#e85a60;opacity:1;}
+.journal-date-grid[data-period="year"] .mini-calendar-activity {bottom:0;width:4px;height:1px;}
 .calendar-overview:not(.calendar-overview-large) .mini-date[data-task-flag="red"] {
   outline:1px solid #e85a60;outline-offset:-1px;
   box-shadow:inset 0 0 8px #fa505838,0 0 4px #fa50585c;
 }
 .year-hover-card {z-index:1800;max-height:65vh;overflow-wrap:anywhere;}
-@media (prefers-reduced-motion:reduce) {
-  .journal-date-arrow[data-arrow-pinned] {transition:none;}
-}

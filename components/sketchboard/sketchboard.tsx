@@ -1,6 +1,7 @@
 "use client";
 import ColorSwatches from "@/components/color-swatches";
 import { boardPreferenceKey as preferenceKey, boardTabOptionsKey, defaultBoardAccent } from "@/lib/sketchboard";
+import { isNotepadShortcut } from "@/lib/notepad-shortcut";
 import { createPortal } from "react-dom";
 import {
   createContext,
@@ -3734,6 +3735,17 @@ function BoardEditor() {
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [dark]);
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).has("notebookEmbed"))return;
+    const handleSpace=(event:KeyboardEvent)=>{
+      if(!isNotepadShortcut(event))return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if(!event.repeat)setNotes(open=>!open);
+    };
+    window.addEventListener("keydown",handleSpace,true);
+    return ()=>window.removeEventListener("keydown",handleSpace,true);
+  },[]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (e.key==="Escape" && (closingTabs || archiveOpen || nodeMenu || commentsFor)) {
@@ -3770,17 +3782,6 @@ function BoardEditor() {
         )
       )
         return;
-      if (
-        (e.code === "Space" || key === " ") &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) setNotes((open) => !open);
-        return;
-      }
       if (!storage.ready) return;
       if (
         e.key === "Enter" &&

@@ -224,10 +224,10 @@ function DateCell({
       >
         <span>{Number(day.slice(-2))}</span>
       </button>
-      {(!props.large || compact) && all.length > 0 && (
+      {!props.large && all.length > 0 && <span className="mini-calendar-activity" aria-hidden="true"/>}
+      {props.large && compact && all.length > 0 && (
         <span className="mini-dots">
-          {compact ? (
-            own.length ? (
+          {own.length ? (
               <TaskDot
                 tasks={own}
                 day={day}
@@ -236,26 +236,7 @@ function DateCell({
               />
             ) : (
               <i className="mini-dot" style={{ background: all[0].color }} />
-            )
-          ) : (
-            all.map((e) =>
-              e.todo ? (
-                <TaskDot
-                  key={e.id}
-                  tasks={[e.todo]}
-                  day={day}
-                  color={e.color}
-                  onPick={props.onPick}
-                />
-              ) : (
-                <i
-                  key={e.id}
-                  className="mini-dot"
-                  style={{ background: e.color }}
-                />
-              ),
-            )
-          )}
+            )}
         </span>
       )}
       {props.large && !compact && props.onCreate && (

@@ -55,12 +55,14 @@ internal static class Program
         startup.Controls.Add(message, 0, 1);
         startup.Controls.Add(recoveryActions, 0, 2);
         content.Controls.Add(startup);
-        using var menu = new MenuStrip();
+        using var menu = new MenuStrip { Visible = false };
+        using var settings = new ToolStripMenuItem("Einstellungen");
         using var account = new ToolStripMenuItem("Konto");
         using var online = new ToolStripMenuItem("Mit Google online öffnen …") { Enabled = false };
         using var local = new ToolStripMenuItem("Lokale LifeMap öffnen") { Enabled = false };
         account.DropDownItems.AddRange(new[] { online, local });
-        menu.Items.Add(account);
+        settings.DropDownItems.Add(account);
+        menu.Items.Add(settings);
         window.MainMenuStrip = menu;
         window.Controls.Add(menu);
 
@@ -91,12 +93,13 @@ internal static class Program
         void Navigate(Uri uri)
         {
             destination = uri;
+            menu.Visible = uri != Home;
             navigationTimer.Stop();
             navigationTimer.Start();
             view?.CoreWebView2?.Navigate(uri.AbsoluteUri);
         }
 
-        online.Click += (_, _) =>
+        void OpenOnline()
         {
             string previous = "";
             try { if (addressFile != null && File.Exists(addressFile)) previous = File.ReadAllText(addressFile); }
@@ -107,7 +110,8 @@ internal static class Program
             try { if (addressFile != null) File.WriteAllText(addressFile, origin.GetLeftPart(UriPartial.Authority)); }
             catch (IOException) { }
             Navigate(new Uri(origin, "/lifemap"));
-        };
+        }
+        online.Click += (_, _) => OpenOnline();
         local.Click += (_, _) => Navigate(Home);
 
         void ShowFailure(string reason)
@@ -176,6 +180,16 @@ internal static class Program
 
                 var core = browser.CoreWebView2;
                 core.Settings.AreDevToolsEnabled = false;
+                core.WebMessageReceived += (_, e) =>
+                {
+                    if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ||
+                        source.AbsolutePath != "/lifemap" ||
+                        !SameOrigin(e.Source, destination)) return;
+                    if (e.WebMessageAsJson == "\"lifemap-account-online\"" && destination == Home)
+                        window.BeginInvoke(OpenOnline);
+                    else if (e.WebMessageAsJson == "\"lifemap-account-local\"" && destination != Home)
+                        window.BeginInvoke(() => Navigate(Home));
+                };
                 core.NavigationStarting += (_, e) =>
                 {
                     if (IsLocal(e.Uri))
@@ -255,7 +269,7 @@ internal static class Program
                     }
                     if (checkOnly)
                     {
-                        var layoutFits = content.Top >= menu.Bottom && browser.Bounds == content.ClientRectangle;
+                        var layoutFits = (!menu.Visible || content.Top >= menu.Bottom) && browser.Bounds == content.ClientRectangle;
                         outcome = layoutFits && core.DocumentTitle.StartsWith("Lifemap", StringComparison.Ordinal) ? 0 : 1;
                         window.Close();
                     }

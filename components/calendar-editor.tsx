@@ -10,14 +10,16 @@ import { typeTitle } from "./type-title";
 import CalendarGroups, { type EventType } from "./calendar-groups";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { readEventDetails, type EventSchedule } from "@/lib/calendar/event-edit";
+import AppointmentScopeDialog from "./appointment-scope-dialog";
 
 async function request(body:unknown) {
   const r=await fetch("/api/calendar-edit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const result=await r.json();if(!r.ok)throw new Error(result.error || "Kalenderänderung fehlgeschlagen.");
 }
-export function CalendarOptions({connection,onRefresh,onClose}:{connection:Pick<CalendarConnection,"id"|"name"|"color">;onRefresh:()=>Promise<void>;onClose?:()=>void}) {
+export function CalendarOptions({connection,onRefresh,onClose,anchor}:{connection:Pick<CalendarConnection,"id"|"name"|"color">;onRefresh:()=>Promise<void>;onClose?:()=>void;anchor?:CalendarPointer|null}) {
   const [rules,setRules]=useState<CalendarRule[]>([]), [open,setOpen]=useState(!!onClose), [name,setName]=useState(connection.name), [color,setColor]=useState(connection.color), [busy,setBusy]=useState(false), [error,setError]=useState("");
   const [types,setTypes]=useState<EventType[]>([]);
+  const panel=useAnchoredCalendarPanel(anchor);
   async function read(){const r=await fetch(`/api/calendar-edit?id=${encodeURIComponent(connection.id)}`);if(!r.ok)throw new Error("Kalenderregeln konnten nicht geladen werden.");const data=await r.json();setRules(data.rules);setTypes(data.types);}
   useEffect(()=>{
     if(!open)return;
@@ -36,7 +38,7 @@ export function CalendarOptions({connection,onRefresh,onClose}:{connection:Pick<
       {error && <small role="alert">{error}</small>}
     </>;
   if(onClose)return <div className="modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget && !busy)onClose();}}>
-    <section className="modal calendar-options" role="dialog" aria-modal="true" aria-label="Kalendereinstellungen" tabIndex={-1} data-initial-focus data-type-title="settings"
+    <section ref={panel} className="modal calendar-options" role="dialog" aria-modal="true" aria-label="Kalendereinstellungen" tabIndex={-1} data-initial-focus data-type-title="settings"
       onKeyDown={(event)=>{
         if(typeTitle(event,setName))return;
         if(event.target===event.currentTarget && event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.querySelector("form")?.requestSubmit();}
@@ -51,10 +53,11 @@ export function CalendarOptions({connection,onRefresh,onClose}:{connection:Pick<
 export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchesWeekday=false,timeZone,pendingSchedule,getAnchor}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchesWeekday?:boolean;timeZone:string;pendingSchedule?:EventSchedule;getAnchor?:()=>CalendarPointer|null}) {
   const originalColor=event.color||connection?.color||"#557caa";
   const [title,setTitle]=useState(event.title), [color,setColor]=useState(originalColor), [deleting,setDeleting]=useState(deleteOnly), [busy,setBusy]=useState(false), [error,setError]=useState("");
-  const [confirming,setConfirming]=useState(!deleteOnly && !!pendingSchedule), [scope,setScope]=useState<"event"|"series"|"weekday">("event");
-  const [deleteScope,setDeleteScope]=useState<"event"|"series"|"weekday">("event");
-  const [choiceAnchor,setChoiceAnchor]=useState(()=>deleteOnly || pendingSchedule ? getAnchor?.() : null);
-  const panel=useAnchoredCalendarPanel(confirming || deleting ? choiceAnchor : null);
+  const [confirming,setConfirming]=useState(!deleteOnly && !!pendingSchedule);
+  const [editorAnchor]=useState(()=>getAnchor?.());
+  const [choiceAnchor,setChoiceAnchor]=useState(editorAnchor);
+  const choosing=deleting || confirming;
+  const panel=useAnchoredCalendarPanel(choosing ? null : editorAnchor);
   const [verifiedScope,setVerifiedScope]=useState<"series"|"weekday"|null>();
   const [scopeAttempt,setScopeAttempt]=useState(0);
   const relatedScope=event.seriesId?"series":matchesWeekday?"weekday":verifiedScope;
@@ -83,7 +86,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const changedDetails=changedTime || description!==event.description || location!==event.location;
   const changedTitle=title.trim()!==event.title;
   const changedColor=color!==originalColor;
-  useDialog(true,`imported:${event.id}`);
+  useDialog(!choosing,`imported:${event.id}`,panel);
   async function apply(hidden:boolean,target:"event"|"series"|"weekday"="event"){
     if(busy || relatedScope===undefined)return;
     setBusy(true);setError("");
@@ -96,27 +99,32 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
       await request({action:!hidden && target!=="event"?"edit-series":"event",id:event.connectionId,eventId:event.id,
         title:!hidden && changedTitle?title:undefined,color:!hidden && changedColor?color:undefined,scope:target,timeZone,hidden,details});
       await onRefresh();onClose();
-    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+    }finally{setBusy(false);}
   }
   function submitEdit(){
     if(busy || relatedScope===undefined)return;
     if(!title.trim()){setError("Bitte einen Titel eingeben.");return;}
     setError("");
     if(!changedDetails && !changedTitle && !changedColor){onClose();return;}
-    if(relatedScope){setChoiceAnchor(getAnchor?.());setScope("event");setConfirming(true);return;}
-    void apply(false);
+    if(relatedScope){setChoiceAnchor(getAnchor?.());setConfirming(true);return;}
+    void apply(false).catch(cause=>setError((cause as Error).message));
   }
-  const dismiss=()=>{if(!busy){if(confirming)setConfirming(false);else onClose();}};
-  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget && !busy)onClose();}}><section ref={panel} className="modal calendar-event-editor" role="dialog" aria-modal="true" aria-label="Importierten Termin bearbeiten" tabIndex={-1} data-initial-focus={deleting || confirming?undefined:true} data-type-title="event" onKeyDown={(e)=>{
-    if(!deleting && !confirming && typeTitle(e,setTitle))return;
+  if(choosing && relatedScope!==undefined)return <AppointmentScopeDialog title={event.title} anchor={choiceAnchor}
+    deleting={deleting} allLabel={relatedScope ? relatedLabel : undefined}
+    onChoose={all=>apply(deleting,all && relatedScope ? relatedScope : "event")}
+    onClose={()=>{
+      if(deleteOnly || pendingSchedule)onClose();
+      else {setConfirming(false);setDeleting(false);}
+    }}/>;
+  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget && !busy)onClose();}}><section ref={panel} className="modal calendar-event-editor" role="dialog" aria-modal="true" aria-label="Termin bearbeiten" tabIndex={-1} data-initial-focus data-type-title="event" onKeyDown={(e)=>{
+    if(!choosing && typeTitle(e,setTitle))return;
     if(e.target===e.currentTarget && e.key==="Enter" && !e.repeat){e.preventDefault();e.currentTarget.querySelector("form")?.requestSubmit();}
-    if(e.key==="Escape"){e.stopPropagation();dismiss();}
+    if(e.key==="Escape" && !busy){e.stopPropagation();onClose();}
   }}>
-    <div className="modal-heading"><h2>{deleting?"Termin entfernen":confirming?"Terminserie bearbeiten":"Termin bearbeiten"}</h2><button type="button" data-close aria-label={confirming?"Zurück zur Bearbeitung":"Schließen"} onClick={dismiss}>×</button></div>
-    {deleting && <p><strong>{event.title}</strong></p>}
+    <div className="modal-heading"><h2>Termin bearbeiten</h2><button type="button" data-close aria-label="Schließen" onClick={onClose}>×</button></div>
     <p>{connection?.name} · {event.allDay ? event.start.slice(0,10) : new Date(event.start).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"})}</p>
     {relatedScope===undefined && (error?<button type="button" onClick={()=>{setError("");setScopeAttempt(value=>value+1);}}>Serie erneut prüfen</button>:<p role="status">Terminserie wird geprüft …</p>)}
-    {!deleting && !confirming && <form onSubmit={(e)=>{e.preventDefault();submitEdit();}}>
+    {!choosing && <form onSubmit={(e)=>{e.preventDefault();submitEdit();}}>
       <label>Titel <input data-title-field required maxLength={300} value={title} onChange={(e)=>setTitle(e.target.value)}/></label>
       <label><input type="checkbox" checked={allDay} onChange={event=>{
         const next=event.target.checked;
@@ -127,35 +135,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
       <label>Ort <input value={location} maxLength={500} onChange={event=>setLocation(event.target.value)}/></label>
       <label>Beschreibung <textarea value={description} maxLength={10000} onChange={event=>setDescription(event.target.value)}/></label>
       <label>Farbe <ColorSwatches name="calendar-editor-1" value={color} onChange={(e)=>setColor(e.target.value)} /></label>
-      <button disabled={busy || relatedScope===undefined}>Speichern</button><button type="button" disabled={busy || relatedScope===undefined} onClick={()=>{setChoiceAnchor(getAnchor?.());setDeleteScope("event");setDeleting(true);}}>Aus Lifemap entfernen</button>
-    </form>}
-    {confirming && relatedScope && <form className="calendar-event-choices" onSubmit={event=>{event.preventDefault();void apply(false,scope);}}>
-      <fieldset disabled={busy}>
-        <legend>{changedDetails?"Änderungen übernehmen für":changedTitle && changedColor?"Titel und Farbe übernehmen für":changedTitle?"Neuen Titel übernehmen für":"Farbe übernehmen für"}</legend>
-        {(["event",relatedScope] as const).map(option=><label key={option}>
-          <input type="radio" name="calendar-edit-scope" value={option} checked={scope===option} autoFocus={option==="event"}
-            onChange={()=>setScope(option)} onKeyDown={event=>{
-              if(event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.form?.requestSubmit();}
-            }}/>
-          <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
-        </label>)}
-      </fieldset>
-      {relatedScope==="weekday" && <p>LifeMap vergleicht den ursprünglichen Titel, Wochentag und die Startzeit in diesem Kalender.</p>}
-      <button type="submit" disabled={busy}>Speichern</button>
-      <button type="button" disabled={busy} onClick={()=>setConfirming(false)}>Zurück</button>
-    </form>}
-    {deleting && <form className="calendar-event-choices calendar-delete-choices" onSubmit={(event)=>{event.preventDefault();if(!busy)void apply(true,deleteScope);}}>
-      {relatedScope && <fieldset disabled={busy}>
-        <legend>Aus Lifemap entfernen</legend>
-        {(["event",relatedScope] as const).map((option)=><label key={option}>
-          <input type="radio" name="calendar-deletion-scope" value={option} checked={deleteScope===option}
-            autoFocus={option==="event"} onChange={()=>setDeleteScope(option)}
-            onKeyDown={(event)=>{if(event.key==="Enter" && !event.repeat){event.preventDefault();event.currentTarget.form?.requestSubmit();}}}/>
-          <span>{option==="event"?"Nur diesen Termin":relatedLabel}</span>
-        </label>)}
-      </fieldset>}
-      <button type="submit" disabled={busy || relatedScope===undefined} autoFocus={relatedScope===null}>Entfernen</button>
-      <button type="button" disabled={busy} onClick={()=>deleteOnly?onClose():setDeleting(false)}>Abbrechen</button>
+      <button disabled={busy || relatedScope===undefined}>Speichern</button><button type="button" disabled={busy || relatedScope===undefined} onClick={()=>{setChoiceAnchor(getAnchor?.());setDeleting(true);}}>Löschen</button>
     </form>}
     {error && <p role="alert">{error}</p>}
   </section></div>;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { addDays, dateKey, journalDayHeading, parseDate } from "@/lib/dates";
@@ -17,6 +17,8 @@ import NotebookMoodPicker, { journalMoodFace } from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
 import { CalendarOverview } from "./calendar-overview";
 import { usePreviewHover } from "./use-preview-hover";
+import { useAnchoredCalendarPanel } from "./use-anchored-calendar-panel";
+import type { CalendarPointer } from "@/lib/calendar-interactions";
 import type { CalendarConnection, CalendarEvent, Todo } from "@/lib/types";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import { record } from "@/lib/client-history";
@@ -396,33 +398,54 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,to
   useEffect(()=>setLayoutDraft(null),[date]);
   const [preview,setPreview]=useState<BrowsePeriod|null>(null);
   const [previewAnchor,setPreviewAnchor]=useState(date);
+  const [yearPosition,setYearPosition]=useState<CalendarPointer|null>(null);
+  const yearPanel=useAnchoredCalendarPanel(preview==="year" ? yearPosition : null);
   const previewHover=usePreviewHover(()=>setPreview(null));
   const dateStrip=useRef<HTMLDivElement>(null);
-  const [arrowPositions,setArrowPositions]=useState<DOMRect[]|null>(null);
+  const [arrowPositions,setArrowPositions]=useState<{rects:DOMRect[];frameHeight?:number}|null>(null);
+  const [arrowsReturning,setArrowsReturning]=useState(false);
+  const arrowLeaveTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const cancelArrowLeave=()=>clearTimeout(arrowLeaveTimer.current);
+  useEffect(()=>()=>clearTimeout(arrowLeaveTimer.current),[]);
   const today=date===dateKey(new Date());
-  const pinnedArrows=embedded && section==="page" && !today ? arrowPositions : null;
+  const pinnedArrows=embedded && section==="page" && !today && !arrowsReturning ? arrowPositions : null;
   useLayoutEffect(()=>{
     if(!arrowPositions || pinnedArrows)return;
-    if(embedded && section==="page" && today && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    cancelArrowLeave();
+    if(embedded && section==="page" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
       dateStrip.current?.querySelectorAll<HTMLButtonElement>(".journal-date-arrow").forEach((arrow,index)=>{
         const rect=arrow.getBoundingClientRect();
-        const position=arrowPositions[index];
+        const position=arrowPositions.rects[index];
         if(!position)return;
-        const transform=`translate(${position.left-rect.left}px,${position.top-rect.top}px)`;
+        const top=arrowPositions.frameHeight===undefined ? position.top : window.innerHeight-arrowPositions.frameHeight+position.top;
+        const transform=`translate(${position.left-rect.left}px,${top-rect.top}px)`;
         arrow.animate([{transform},{transform:"none"}],{duration:220,easing:"ease-out"});
       });
     }
     setArrowPositions(null);
-  },[arrowPositions,pinnedArrows,today,section,embedded]);
+    setArrowsReturning(false);
+  },[arrowPositions,pinnedArrows,section,embedded]);
   const rememberArrows=()=>{
     if(!embedded || section!=="page" || arrowPositions)return;
     const arrows=dateStrip.current?.querySelectorAll(".journal-date-arrow");
-    if(arrows?.length)setArrowPositions(Array.from(arrows,arrow=>arrow.getBoundingClientRect()));
+    if(arrows?.length)setArrowPositions({
+      rects:Array.from(arrows,arrow=>arrow.getBoundingClientRect()),
+      frameHeight:document.documentElement.classList.contains("lifemap-notes-frame") ? window.innerHeight : undefined,
+    });
   };
   const previewScroll=usePeriodPreviewScroll(direction=>{
     if(preview)setPreviewAnchor(anchor=>stepCalendarPeriod(anchor,preview,direction));
   });
-  const showPreview=(period:BrowsePeriod)=>{
+  const yearPreviewRef=useCallback((element:HTMLDivElement|null)=>{
+    yearPanel.current=element;
+    const cleanup=previewScroll(element);
+    return ()=>{yearPanel.current=null;cleanup?.();};
+  },[yearPanel,previewScroll]);
+  const showPreview=(period:BrowsePeriod,element:HTMLElement)=>{
+    if(period==="year"){
+      const rect=element.getBoundingClientRect();
+      setYearPosition({x:rect.right,y:rect.top});
+    }
     if(preview!==period)setPreviewAnchor(date);
     setPreview(period);
   };
@@ -599,25 +622,26 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,to
       aria-label={direction===-1?"Vorheriger Tag":"Nächster Tag"}
       aria-hidden={!position && !!pinnedArrows || undefined}
       data-arrow-pinned={position ? true : undefined}
-      style={position ? {left:position.left,top:position.top,width:position.width,height:position.height}
+      style={position ? {left:position.left-(pinnedArrows?.rects[0].left ?? 0),width:position.width,height:position.height}
         : pinnedArrows ? {visibility:"hidden"} : undefined}
-      onClick={()=>{rememberArrows();stepDate(direction);}}><Icon size={19}/></button>;
+      onClick={()=>{cancelArrowLeave();rememberArrows();stepDate(direction);}}><Icon size={19}/></button>;
   };
+  const datePreview=shown && <div ref={preview==="year" ? yearPreviewRef : previewScroll} className="journal-date-grid"
+    data-period={preview} {...previewHover}>
+    <strong className="date-preview-label">{preview==="year"?shown.start.slice(0,4):preview==="month"?
+      parseDate(shown.start).toLocaleDateString("de-DE",{month:"long",year:"numeric"}):`${dateLabel(shown.start)} – ${dateLabel(shown.end)}`}</strong>
+    <CalendarOverview period={preview+":"+previewAnchor} todos={todos} events={events} connections={connections}
+      onPick={choose} onNavigatePeriod={({anchor})=>{setPreview("month");setPreviewAnchor(anchor);}}/>
+  </div>;
   const dateControls=<div ref={dateStrip} className="journal-date" {...previewHover}>
               {dateArrow(-1)}
               {(["week","month","year"] as const).map((period,index)=>
                 <button key={period} type="button"
                   aria-label={`${period==="week"?"Wochen":period==="month"?"Monats":"Jahres"}kalender öffnen`}
-                  onMouseEnter={()=>showPreview(period)} onFocus={()=>showPreview(period)}
+                  onMouseEnter={event=>showPreview(period,event.currentTarget)} onFocus={event=>showPreview(period,event.currentTarget)}
                   onClick={()=>enterCalendar(period)}>{index===0?selected.getDate()+".":index===1?selected.toLocaleDateString("de-DE",{month:"long"}):selected.getFullYear()}</button>)}
               {dateArrow(1)}
-              {pinnedArrows && createPortal(pinnedArrows.map((position,index)=>dateArrow(index===0?-1:1,position)),document.body)}
-              {shown && <div ref={previewScroll} className="journal-date-grid" data-period={preview}>
-                <strong className="date-preview-label">{preview==="year"?shown.start.slice(0,4):preview==="month"?
-                  parseDate(shown.start).toLocaleDateString("de-DE",{month:"long",year:"numeric"}):`${dateLabel(shown.start)} – ${dateLabel(shown.end)}`}</strong>
-                <CalendarOverview period={preview+":"+previewAnchor} todos={todos} events={events} connections={connections}
-                  onPick={choose} onNavigatePeriod={({anchor})=>{setPreview("month");setPreviewAnchor(anchor);}}/>
-              </div>}
+              {preview==="year" && datePreview ? createPortal(datePreview,document.body) : datePreview}
             </div>;
   const viewButtons=<div className="journal-view-buttons" aria-label="Tagebuchansicht">
     {(["page","week","month"] as const).map((value,index)=><button type="button" key={value}
@@ -818,5 +842,18 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,to
       </div>
       {error && <p role="alert">{error}</p>}
     </section>
+    {pinnedArrows && !search && !activeHeft && createPortal(
+      <div className="journal-pinned-arrows" style={{
+        left:pinnedArrows.rects[0].left,
+        width:pinnedArrows.rects[1].right-pinnedArrows.rects[0].left,
+        height:pinnedArrows.rects[0].height,
+        ...(pinnedArrows.frameHeight===undefined ? {top:pinnedArrows.rects[0].top} :
+          {bottom:pinnedArrows.frameHeight-pinnedArrows.rects[0].bottom}),
+      }} onPointerEnter={cancelArrowLeave} onPointerLeave={()=>{
+        cancelArrowLeave();
+        arrowLeaveTimer.current=setTimeout(()=>setArrowsReturning(true),240);
+      }}>{pinnedArrows.rects.map((position,index)=>dateArrow(index===0?-1:1,position))}</div>,
+      document.body,
+    )}
   </div>;
 }

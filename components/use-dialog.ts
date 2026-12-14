@@ -1,12 +1,12 @@
 "use client";
-import { useEffect } from "react";
-export function useDialog(active: boolean, identity = "") {
+import { useEffect, type RefObject } from "react";
+export function useDialog(active: boolean, identity = "", panel?: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!active) return;
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const dialog = panel?.current ?? document.querySelector<HTMLElement>('[role="dialog"]');
     const focusable = () =>
       Array.from(
         dialog?.querySelectorAll<HTMLElement>(
@@ -19,7 +19,7 @@ export function useDialog(active: boolean, identity = "") {
       )) || focusable()[0]
     )?.focus();
     const trap = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
+      if (event.key !== "Tab" || (event.target instanceof Element && event.target.closest('.notes-open[data-shortcut-raised]'))) return;
       const elements = focusable();
       if (!elements.length) return;
       const first = elements[0],
@@ -46,5 +46,5 @@ export function useDialog(active: boolean, identity = "") {
       document.removeEventListener("keydown", trap);
       if (previous?.isConnected) previous.focus();
     };
-  }, [active, identity]);
+  }, [active, identity, panel]);
 }
