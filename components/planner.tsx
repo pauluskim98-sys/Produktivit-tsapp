@@ -40,6 +40,7 @@ import CalendarSubscriptionSettings from "./calendar-subscription-settings";
 import NotebookAddRow from "./notebook-add-row";
 import ColorSwatches from "./color-swatches";
 import { addNotebookColumns, applyNotebookTemplate, defaultNotebookLayout, initialNotebookSession, notebookColumnKey, notebookFeatures, readNotebookSession, updateWeeklyNotebookLayout, weeklyNotebookLayout, moodPresentation, type NotebookLesson, type NotebookMood, type NotebookColumn, type NotebookLayout, type NotebookTemplate } from "@/lib/notebook-layout";
+import { usePreviewHover } from "./use-preview-hover";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import NoteSettings from "./note-settings";
 import { defaultNotePreferences, noteFonts, notePeriods, notePeriod, waitingNoteTodo, putInNoteTodo, type NotePeriod, type NotePreferences } from "@/lib/note-todos";
@@ -553,6 +554,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     await travel();
   };
   const [datePreview, setDatePreview] = useState<string | null>(null);
+  const datePreviewHover=usePreviewHover(()=>{if(!selectionModeRef.current)setDatePreview(null);});
   const datePreviewScroll = usePeriodPreviewScroll(direction=>setDatePreview(current=>{
     if(!current)return null;
     const [period,day]=current.split(":");
@@ -768,6 +770,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       startInMood={!embedded && journalStartsInMood} calendarMoods={moodView}
       onToggleCalendarMoods={()=>setMoodView(current=>!current)}
       moods={notebookMoods} lessons={notebookLessons} preferences={notePreferences}
+      todos={calendarTodos} events={calendarEvents} connections={state.connections}
       onDate={embedded?setNotebookJournalDate:setJournalDate}
       onCalendarPeriod={(day,view)=>{
         setAnchor(day);setMobileDay(day);setDatePreview(null);setOverview(view==="week"?null:view);
@@ -2816,9 +2819,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
               <div className="week-nav">
                 <h2
                   className="overview-nav date-navigation"
-                  onMouseLeave={() => {
-                    if (!selectionMode && !dragged) setDatePreview(null);
-                  }}
+                  {...datePreviewHover}
                 >
                   <button
                     aria-label="Wochenübersicht öffnen"

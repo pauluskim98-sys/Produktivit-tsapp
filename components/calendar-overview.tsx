@@ -131,6 +131,7 @@ function DateCell({
     id: `period-day:${scope}:${day}`,
     data: { kind: "periodday", day },
   });
+  const hasDayPreview=compact || !props.large;
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
   const own = props.todos.filter((t) => taskDay(t) === day);
   const all = [
@@ -190,6 +191,15 @@ function DateCell({
     }, new Map<string, (typeof all)[number]>()),
     ([, entry]) => entry,
   );
+  const showTip=(element:HTMLElement)=>{
+    if(!hasDayPreview || !all.length)return;
+    const rect=element.getBoundingClientRect();
+    const height=Math.min(window.innerHeight*.65,32+all.length*24);
+    setTip({
+      x:Math.max(8,Math.min(window.innerWidth-292,rect.left)),
+      y:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+5)),
+    });
+  };
   return (
     <div
       ref={setNodeRef}
@@ -202,29 +212,14 @@ function DateCell({
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest("button")) props.onPick(day);
       }}
-      onMouseEnter={(e) => {
-        if (!compact || !all.length) return;
-        const r = e.currentTarget.getBoundingClientRect();
-        setTip({
-          x: Math.max(8, Math.min(window.innerWidth - 292, r.left)),
-          y: Math.min(window.innerHeight - 210, r.bottom + 5),
-        });
-      }}
+      onMouseEnter={event=>showTip(event.currentTarget)}
       onMouseLeave={() => setTip(null)}
     >
       <button
         className="calendar-date-button"
         onClick={() => props.onPick(day)}
         aria-label={`${day}${moodTitle?`: ${moodTitle}`:""}${all.length ? `: ${all.map((e) => e.title).join(" · ")}` : ""}`}
-        onFocus={(e) => {
-          if (compact && all.length) {
-            const r = e.currentTarget.getBoundingClientRect();
-            setTip({
-              x: Math.max(8, Math.min(window.innerWidth - 292, r.left)),
-              y: Math.min(window.innerHeight - 210, r.bottom + 5),
-            });
-          }
-        }}
+        onFocus={event=>showTip(event.currentTarget)}
         onBlur={() => setTip(null)}
       >
         <span>{Number(day.slice(-2))}</span>
@@ -331,8 +326,8 @@ function DateCell({
             {all.map((e) => (
               <div key={e.id}>
                 <i style={{ background: e.color }} />
-                <time>{e.time}</time>
-                <span>{calendarTitle(e.title)}</span>
+                <time>{e.time || (e.imported?.allDay ? "Ganztägig" : "")}</time>
+                <span>{e.title || "Termin ohne Titel"}</span>
               </div>
             ))}
           </div>,

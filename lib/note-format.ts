@@ -41,6 +41,7 @@ type ChecklistLine = {
   text: string;
   box: boolean;
   plain?: boolean;
+  moodStrong?: true;
   done?: boolean;
   runs?: NoteRun[];
   size?: number;
@@ -84,6 +85,7 @@ export function splitNotebookLine<T extends ChecklistLine>(
   const next:ChecklistLine={
     text:line.text.slice(end),
     box:nextBox,
+    moodStrong:line.moodStrong,
     runs:line.runs && sliceNoteRuns(line.runs,end,line.text.length),
     size:line.size,color:line.color,bold:line.bold,italic:line.italic,
   };

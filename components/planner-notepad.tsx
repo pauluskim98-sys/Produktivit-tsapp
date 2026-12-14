@@ -15,7 +15,7 @@ import { parkedNoteTag } from "@/lib/planner-day";
 import { record } from "@/lib/client-history";
 import { NoteTodoCheck } from "./note-todo-board";
 import { focusNotebookText, notebookTextPoint, notebookTextRange, type NotebookTextRange } from "./notebook-text-range";
-type Line = { text:string; box:boolean; flag?:TodoFlag; plain?:boolean; done?:boolean; size?:number; bold?:boolean; italic?:boolean; color?:string; taskId?:string; picture?:NotePicture; heading?:string; height?:number; resizable?:boolean; columnHeading?:boolean; lesson?:NotebookLesson; mood?:NotebookMood; runs?:NoteRun[] };
+type Line = { text:string; moodStrong?:true; box:boolean; flag?:TodoFlag; plain?:boolean; done?:boolean; size?:number; bold?:boolean; italic?:boolean; color?:string; taskId?:string; picture?:NotePicture; heading?:string; height?:number; resizable?:boolean; columnHeading?:boolean; lesson?:NotebookLesson; mood?:NotebookMood; runs?:NoteRun[] };
 const prefix="lifemap-lines:v1\n";
 const blank=(text="",box=false):Line=>({text,box});
 export function readNoteLines(value:string):Line[] {
@@ -154,7 +154,7 @@ export function noteWithTasks(value:string,todos:Todo[],titled=false) {
   const next=prefix+JSON.stringify([...lines,...todos.filter((todo)=>!lines.some((line)=>line.taskId===todo.id)).map((todo)=>({text:todo.title,box:false,taskId:todo.id}))]);
   if(next.length>10000)throw new Error("Die Notiz ist voll.");return next;
 }
-export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, beforeText, afterText, onMoveChecklist }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; beforeText?:React.ReactNode; afterText?:React.ReactNode; onMoveChecklist?:(ids:string[],target:ChecklistDrop)=>void }) {
+export default function PlannerNotepad({ value, onChange, onBlur, label, autoFocus=false, compact=false, onStep, noteDate, selectionKey=noteDate, actions, tasks, onTaskOpen, todoPanel, todoMode=false, rows=0, columnHeader, sharedUpload=false, preferences, titled=false, focusTitle=false, beforeText, afterText, onMoveChecklist, lineAdornment, selectionOffset=0 }: { value: string; onChange: (value: string) => void; onBlur: () => unknown; label: string; autoFocus?:boolean; compact?:boolean; onStep?:(direction:number)=>void; noteDate?:string; selectionKey?:string; actions?:React.ReactNode; tasks?:Todo[]; onTaskOpen?:(id:string)=>void; todoPanel?:React.ReactNode; todoMode?:boolean; rows?:number; columnHeader?:{legacyTitle?:string;showHint?:boolean}; sharedUpload?:boolean; preferences?:NotePreferences; titled?:boolean; focusTitle?:boolean; beforeText?:React.ReactNode; afterText?:React.ReactNode; onMoveChecklist?:(ids:string[],target:ChecklistDrop)=>void; lineAdornment?:(line:Line,index:number)=>React.ReactNode; selectionOffset?:number }) {
   const latest = useRef(value); latest.current = value;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -599,8 +599,8 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
           const content=<RichNoteLine text={line.text}
             runs={line.runs || ((line.size || line.bold || line.italic || line.color) ? [{text:line.text,size:line.size,bold:line.bold,italic:line.italic,color:line.color}] : undefined)}
             label={`${label}, Zeile ${i+1}`} preferences={preferences} autoFocus={autoFocus && i===0} compact={compact}
-            placeholder={line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":""}
-            onMakeTodos={!line.box ? (start,end)=>{
+            placeholder={lineAdornment?"":line.box?"To-do hinzufügen …":!line.plain && i===hintIndex?"Notiz schreiben …":""}
+            onMakeTodos={!lineAdornment && !line.box ? (start,end)=>{
               const runs=line.runs ?? [{text:line.text}];
               const fragment=(from:number,to:number,box=false):Line=>({...blank(line.text.slice(from,to),box),runs:sliceNoteRuns(runs,from,to)});
               const selectedLines:Line[]=[];
@@ -622,7 +622,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
               const rows=editableRange(textSelection.current);
               commit(lines.map((item,index)=>item.box && rows.has(index)?{...item,flag}:item));
             } : undefined}
-            onChange={(text,runs)=>patch(i,{text,runs})} onBlur={onBlur} onFiles={(files)=>void upload(files)}
+            onChange={(text,runs)=>patch(i,{text,runs})} onBlur={onBlur} onFiles={lineAdornment?undefined:(files)=>void upload(files)}
             onKeyDown={(event,start,end)=>{handleWritingKey(event,i,start,end);}}/>;
           if(!line.box)return content;
           return <div className="note-line" data-note-flag={line.flag}>
@@ -664,14 +664,14 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   };
   const renderLine=(line:Line,index:number)=>{
     if(line.mood || line.lesson || index===titleIndex)return null;
-    const editableHeading=(!titled || !!columnHeader || index!==0) && !line.taskId && !line.picture && !noteAttachment(line.text);
+    const editableHeading=!lineAdornment && (!titled || !!columnHeader || index!==0) && !line.taskId && !line.picture && !noteAttachment(line.text);
     const selectableLine=selectionKey && !line.taskId && (!todoMode || !line.done) &&
       (line.text || line.picture || line.heading || (line.plain && !line.box));
     return <div className="notebook-text-row" key={index} style={{minHeight:line.height}}
       data-text-selected-empty={selectedBlanks.includes(index) || undefined}
       data-notebook-row-index={index} data-row-selected={selectedRow===index || undefined}
-      data-row-target={rowTarget===index || undefined} data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined}
-      data-task-id={selectableLine ? legacyNoteTodoId(selectionKey,index) : undefined} onContextMenuCapture={event=>{
+      data-row-target={rowTarget===index || undefined} data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined} data-strong={line.moodStrong}
+      data-task-id={selectableLine ? legacyNoteTodoId(selectionKey,index+selectionOffset) : undefined} onContextMenuCapture={event=>{
       if(!editableHeading || headingIndex===index || event.currentTarget.classList.contains("group-selected") || (event.target as Element).closest("button,label,select,[type=checkbox]"))return;
       const target=event.target;
       const hasSelection=target instanceof HTMLTextAreaElement
@@ -686,6 +686,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       {line.heading && <button className="notebook-row-heading" type="button" onClick={()=>setHeadingIndex(index)}>{line.heading}</button>}
       {headingIndex===index && <NotebookAddRow initialName={line.heading || ""} onClose={()=>setHeadingIndex(null)}
         onSave={name=>{patch(index,{heading:name || undefined,resizable:true});setHeadingIndex(null);}}/>}
+      {lineAdornment?.(line,index)}
       {renderLineBody(line,index)}
       {columnHeader && editableHeading && (line.resizable || line.heading || line.height) && <div className="notebook-row-divider" role="separator" tabIndex={0}
         aria-label={`Zeile ${index+1} auswählen oder verschieben`} aria-orientation="horizontal"
@@ -713,6 +714,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   return <div className={`planner-notepad ${compact?"compact-notepad":""}`}
     data-checklist-destination={onMoveChecklist ? noteDate : undefined}
     onPointerDownCapture={event=>{
+      if((event.target as Element).closest(".planner-notepad")!==event.currentTarget)return;
       if((event.target as Element).closest(".note-selection-toolbar,.color-popup"))return;
       if(event.button!==0)return;
       clearTextSelection();

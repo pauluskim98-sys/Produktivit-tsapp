@@ -1,3 +1,4 @@
+import { validNoteRuns, type NoteRun } from "./note-format.ts";
 import { isDateKey } from "./dates.ts";
 import { normalizeMood, type NotebookMood } from "./notebook-layout.ts";
 
@@ -107,15 +108,16 @@ export function journalFutureFieldsFor(notes: Record<string, string>, date: stri
   return [];
 }
 
-export type JournalMoodPoint = string | {text:string; strong:true};
+export type JournalMoodPoint = string | {text:string; strong?:true; runs?:NoteRun[]};
 export type JournalMoodPoints = {pro:JournalMoodPoint[];contra:JournalMoodPoint[]};
 type JournalMoodEntry = (NotebookMood | {date:string;score:null;reason:string}) & {
   points?:JournalMoodPoints;
   conclusion?:string;
+  conclusionRuns?:NoteRun[];
 };
 
 export const moodPointText=(point:JournalMoodPoint)=>typeof point==="string"?point:point.text;
-export const moodPointStrong=(point:JournalMoodPoint)=>typeof point!=="string";
+export const moodPointStrong=(point:JournalMoodPoint)=>typeof point!=="string" && point.strong===true;
 export const orderMoodPoints=(points:JournalMoodPoint[])=>[...points].sort((a,b)=>Number(moodPointStrong(b))-Number(moodPointStrong(a)));
 export function describeJournalMood(entry:JournalMoodEntry) {
   return [
@@ -133,15 +135,21 @@ export function readJournalMoodEntry(date: string, value: string): JournalMoodEn
       ? {date,score:null,reason:mood.reason}
       : normalizeMood({date,score:mood.score,reason:mood.reason,scale:mood.scale});
     if(!entry || (mood.conclusion!==undefined && typeof mood.conclusion!=="string")) return;
-    const conclusion=mood.conclusion ? {conclusion:mood.conclusion as string} : {};
+    const conclusion=mood.conclusion ? {conclusion:mood.conclusion as string,
+      ...(validNoteRuns(mood.conclusionRuns,mood.conclusion) ? {conclusionRuns:validNoteRuns(mood.conclusionRuns,mood.conclusion)} : {}),
+    } : {};
     if(mood.points === undefined) return {...entry,...conclusion};
     const {pro,contra}=mood.points ?? {};
     const valid=(item:unknown):item is JournalMoodPoint=>typeof item==="string" || (
       !!item && typeof item==="object" && "text" in item && typeof item.text==="string" &&
-      "strong" in item && item.strong===true
+      (!("strong" in item) || item.strong===true)
     );
     if(![pro,contra].every(rows=>Array.isArray(rows) && rows.length<=100 && rows.every(valid)))return;
-    return {...entry,...conclusion,points:{pro:orderMoodPoints(pro),contra:orderMoodPoints(contra)}};
+    const normalize=(item:JournalMoodPoint)=>typeof item==="string" ? item : {
+      text:item.text,...(item.strong?{strong:true as const}:{}),
+      ...(validNoteRuns(item.runs,item.text)?{runs:validNoteRuns(item.runs,item.text)}:{}),
+    };
+    return {...entry,...conclusion,points:{pro:orderMoodPoints(pro.map(normalize)),contra:orderMoodPoints(contra.map(normalize))}};
   } catch {}
 }
 
@@ -149,12 +157,13 @@ export function readJournalMood(date: string, value: string): NotebookMood | und
   const mood=readJournalMoodEntry(date,value);
   return mood && mood.score!==null ? {date,score:mood.score,scale:mood.scale,reason:describeJournalMood(mood)} : undefined;
 }
-export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string;points?:JournalMoodPoints;conclusion?:string}) {
+export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string;points?:JournalMoodPoints;conclusion?:string;conclusionRuns?:NoteRun[]}) {
   const current=readJournalMoodEntry(date,value);
   const score=patch.score===undefined?current?.score ?? null:patch.score;
   const reason=patch.reason ?? current?.reason ?? "";
   const points=patch.points ?? current?.points;
   const conclusion=patch.conclusion ?? current?.conclusion ?? "";
+  const conclusionRuns=validNoteRuns(patch.conclusionRuns ?? current?.conclusionRuns,conclusion);
   return JSON.stringify(score===null && !reason && !points && !conclusion ? null :
-    {date,score,reason,scale:10,points,conclusion:conclusion || undefined});
+    {date,score,reason,scale:10,points,conclusion:conclusion || undefined,conclusionRuns});
 }

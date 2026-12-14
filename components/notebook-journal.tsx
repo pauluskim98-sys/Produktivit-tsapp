@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { addDays, dateKey, journalDayHeading, parseDate } from "@/lib/dates";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { moodPresentation, type NotebookLesson, type NotebookMood } from "@/lib/notebook-layout";
@@ -15,6 +15,9 @@ import RichNoteLine, { type NoteRun } from "./rich-note-line";
 import { validNoteRuns } from "@/lib/note-format";
 import NotebookMoodPicker, { journalMoodFace } from "./notebook-mood";
 import MoodTracker from "./mood-tracker";
+import { CalendarOverview } from "./calendar-overview";
+import { usePreviewHover } from "./use-preview-hover";
+import type { CalendarConnection, CalendarEvent, Todo } from "@/lib/types";
 import { usePeriodPreviewScroll } from "./use-period-preview-scroll";
 import { record } from "@/lib/client-history";
 import { journalHiddenKey } from "@/lib/journal-layout";
@@ -76,8 +79,8 @@ function orderedIndex(rows:JournalMoodPoint[],index:number) {
   return rows.filter((item,position)=>moodPointStrong(item)===strong ? position<index : !strong).length;
 }
 
-function JournalMoodRow({date,value,stored,save,registerSelection}:{
-  date:string;value?:NotebookMood;stored?:string;save:(text:string)=>Promise<void>;registerSelection?:RegisterNotebookSelection;
+function JournalMoodRow({date,value,stored,save,registerSelection,preferences}:{
+  date:string;value?:NotebookMood;stored?:string;save:(text:string)=>Promise<void>;registerSelection?:RegisterNotebookSelection;preferences:NotePreferences;
 }) {
   const {text,setText,flush,error}=useAutosaveText(stored ?? JSON.stringify(value ?? null),save,`lifemap-journal-mood-draft:${date}`);
   const current=readJournalMoodEntry(date,text);
@@ -86,8 +89,6 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
   const Face=journalMoodFace(mood?.score);
   const block=useRef<HTMLDivElement>(null);
   const [pickerOpen,setPickerOpen]=useState(false);
-  const [editing,setEditing]=useState(false);
-  const [saveTop,setSaveTop]=useState<number>();
   const [limit,setLimit]=useState(false);
   const closeTimer=useRef<number|undefined>(undefined);
   const showPicker=()=>{window.clearTimeout(closeTimer.current);setPickerOpen(true);};
@@ -115,23 +116,14 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
     });
     return ()=>registerSelection?.(selectionKey,null);
   });
-  const focusPoint=(side:keyof JournalMoodPoints,index:number)=>{
-    requestAnimationFrame(()=>block.current?.querySelector<HTMLTextAreaElement>(`[data-mood-point="${side}:${index}"]`)?.focus({preventScroll:true}));
-  };
   const saveScore=(score:number|null)=>{
-    setText(previous=>{
-      const available=readJournalMoodEntry(date,previous)?.points;
-      const points=score===null ? undefined : {
-        pro:available?.pro.length ? available.pro : [""],
-        contra:available?.contra.length ? available.contra : [""],
-      };
-      return updateJournalMood(date,previous,{score,points});
-    });
+    setText(previous=>updateJournalMood(date,previous,{score}));
     void flush();
     window.clearTimeout(closeTimer.current);
     setPickerOpen(false);
-    setEditing(score!==null);
-    if(score!==null)focusPoint("pro",0);
+    if(score!==null)requestAnimationFrame(()=>{
+      block.current?.querySelector<HTMLElement>('.journal-mood-list[data-side="pro"] .rich-note-field')?.focus({preventScroll:true});
+    });
   };
   const changePoints=(next:JournalMoodPoints)=>{
     const updated=updateJournalMood(date,text,{points:next});
@@ -141,22 +133,8 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
     setText(updated);
     return true;
   };
-  const finish=async()=>{
-    if(!changePoints({pro:points.pro.filter(item=>moodPointText(item).trim()),contra:points.contra.filter(item=>moodPointText(item).trim())}) || !await flush())return;
-    setEditing(false);
-    setSaveTop(undefined);
-    const next=block.current?.closest(".journal-writing")?.querySelector<HTMLElement>(".rich-note-field") ??
-      block.current?.querySelector<HTMLTextAreaElement>(".journal-mood-conclusion textarea");
-    next?.focus({preventScroll:true});
-  };
   return <div ref={block} className="journal-mood-row" data-rated={!!mood} data-picker-open={pickerOpen || undefined}
     style={{"--mood-color":presentation?.color} as React.CSSProperties}
-    onPointerMove={event=>{
-      if(!editing || (event.target as Element).closest("button"))return;
-      const bounds=event.currentTarget.querySelector(".journal-mood-points")?.getBoundingClientRect();
-      if(!bounds)return;
-      setSaveTop(Math.max(0,Math.min(bounds.height-24,event.clientY-bounds.top-12)));
-    }}
     onPointerLeave={hidePicker}>
     <div className="journal-mood-head" onPointerEnter={showPicker} onPointerLeave={hidePicker}>
       <button className="journal-mood-indicator" type="button" title={presentation?.label ?? "Stimmung wählen"}
@@ -167,7 +145,7 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
           }
         }}>
         <Face className={mood ? "journal-colored-face" : undefined} size={15} aria-hidden="true"/>
-        {mood && <span className="journal-mood-score">{mood.score}/10</span>}
+        {mood && <span className="journal-mood-score">{mood.score}</span>}
       </button>
       <NotebookMoodPicker value={mood} onScore={saveScore}/>
     </div>
@@ -177,86 +155,50 @@ function JournalMoodRow({date,value,stored,save,registerSelection}:{
         const entry=readJournalMoodEntry(date,updated);
         if(!entry || describeJournalMood(entry).length<=journalMoodReasonLimit)setText(updated);
       }} onBlur={()=>void flush()}/>}
-    {(editing || points.pro.some(item=>moodPointText(item).trim()) || points.contra.some(item=>moodPointText(item).trim())) &&
-      <div className="journal-mood-points" data-editing={editing || undefined}>
 
-      {(["pro","contra"] as const).map(side=>{
-        const rows=points[side];
-        const label=side==="pro"?"Positiver Punkt":"Negativer Punkt";
-        const editPoint=(index:number)=>{
-          if(!rows.length && !changePoints({...points,[side]:[""]}))return;
-          setEditing(true);focusPoint(side,index);
-        };
-        const toggle=(index:number)=>{
-          const item=rows[index];
-          const next=[...rows];
-          next[index]=moodPointStrong(item)?moodPointText(item):{text:moodPointText(item),strong:true};
-          if(!changePoints({...points,[side]:next}))return;
-          const destination=orderedIndex(next,index);
-          requestAnimationFrame(()=>block.current?.querySelector<HTMLButtonElement>('[data-mood-toggle="'+side+':'+destination+'"]')?.focus({preventScroll:true}));
-        };
-        return <div key={side} className="journal-mood-list" data-side={side}>
-          {editing && rows.length===0 &&
-            <button type="button" className="journal-mood-point journal-mood-add"
-              aria-label={label+" hinzufügen"} onClick={()=>editPoint(0)}>
-              <span className="journal-mood-dot" aria-hidden="true"/>
-            </button>}
-          {rows.map((entry,index)=>{
-            const item=moodPointText(entry);
-            const strong=moodPointStrong(entry);
-            if(!editing && !item.trim())return null;
-            return <div className="journal-mood-point" key={index} data-strong={strong || undefined}
-              data-task-id={item.trim()?pointId(side,index):undefined}>
-              <button type="button" className="journal-mood-impact" data-mood-toggle={side+":"+index}
-                aria-label={label+" "+(index+1)+" stärker gewichten"} title="Größerer Einfluss auf die Stimmung"
-                aria-pressed={strong} disabled={!item.trim()} onClick={()=>toggle(index)}>
+    {mood && <>
+      <div className="journal-mood-points">
+        {(["pro","contra"] as const).map(side=>{
+          const rows=points[side];
+          const toggle=(index:number)=>{
+            const point=rows[index];
+            if(point===undefined)return;
+            const source=typeof point==="string"?{text:point}:point;
+            const next=[...rows];
+            next[index]={...source,strong:source.strong ? undefined : true};
+            if(!changePoints({...points,[side]:next}))return;
+            const destination=orderedIndex(next,index);
+            requestAnimationFrame(()=>block.current?.querySelector<HTMLButtonElement>('[data-mood-toggle="'+side+':'+destination+'"]')?.focus({preventScroll:true}));
+          };
+          const value=serializeNoteLines(rows.map(point=>({
+            text:moodPointText(point),box:false,moodStrong:moodPointStrong(point) || undefined,
+            runs:typeof point==="string"?undefined:point.runs,
+          })));
+          return <div key={side} className="journal-mood-list" data-side={side}>
+            <PlannerNotepad value={value} label={side==="pro"?"Positive Punkte":"Negative Punkte"} preferences={preferences}
+              compact sharedUpload selectionKey={selectionKey} selectionOffset={side==="pro"?0:100} onBlur={()=>void flush()}
+              onChange={next=>changePoints({...points,[side]:readNoteLines(next).map(line=>
+                line.moodStrong || line.runs?.some(run=>Object.keys(run).length>1)
+                  ? {text:line.text,strong:line.moodStrong,runs:line.runs} : line.text)})}
+              lineAdornment={(line,index)=><button type="button" className="journal-mood-impact"
+                data-mood-toggle={side+":"+index} aria-label={(side==="pro"?"Positiven":"Negativen")+" Punkt "+(index+1)+" stärker gewichten"}
+                aria-pressed={!!line.moodStrong && !!line.text.trim()} disabled={!line.text.trim()} onClick={()=>toggle(index)}>
                 <span className="journal-mood-dot" aria-hidden="true"/>
-              </button>
-              {editing ? <textarea rows={1} aria-label={label+" "+(index+1)} data-mood-point={side+":"+index} value={item}
-                onChange={event=>{
-                  const next=[...rows];next[index]=strong?{text:event.target.value,strong:true}:event.target.value;
-                  changePoints({...points,[side]:next});
-                }}
-                onKeyDown={event=>{
-                  if(event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey)return;
-                  const next=[...rows], field=event.currentTarget;
-                  if(event.key==="Enter" && !event.shiftKey){
-                    event.preventDefault();event.stopPropagation();
-                    if(rows.length>=100)return;
-                    const first=item.slice(0,field.selectionStart), second=item.slice(field.selectionEnd);
-                    next.splice(index,1,strong && first ? {text:first,strong:true}:first,
-                      strong && !first && second ? {text:second,strong:true}:second);
-                    if(changePoints({...points,[side]:next}))focusPoint(side,orderedIndex(next,index+1));
-                  } else if(!item && ["Backspace","Delete"].includes(event.key)){
-                    event.preventDefault();event.stopPropagation();
-                    next.splice(index,1);
-                    if(changePoints({...points,[side]:next})){
-                      if(next.length)focusPoint(side,Math.max(0,index-1));
-                      else block.current?.querySelector<HTMLButtonElement>(".journal-mood-finish")?.focus({preventScroll:true});
-                    }
-                  }
-                }} onBlur={()=>void flush()}/> :
-                <button type="button" className="journal-mood-point-text journal-mood-point-read" onClick={()=>editPoint(index)}>{item}</button>}
-            </div>;
-          })}
-        </div>;
-      })}
-      {editing && <button className="journal-mood-finish" type="button" style={{top:saveTop}} aria-label="Stimmung speichern und weiterschreiben" title="Speichern und weiterschreiben" onClick={()=>void finish()}>
-        <Check size={16}/>
-      </button>}
-    </div>}
-    <label className="journal-mood-conclusion">
-      <span>Fazit</span>
-      <textarea rows={1} aria-label="Fazit zur Stimmung" placeholder="Was nehme ich aus dem Tag mit?"
-        data-task-id={current?.conclusion ? legacyNoteTodoId(selectionKey,201) : undefined}
-        value={current?.conclusion ?? ""} onChange={event=>{
-          const updated=updateJournalMood(date,text,{conclusion:event.target.value});
-          const entry=readJournalMoodEntry(date,updated);
-          const tooLong=!!entry && describeJournalMood(entry).length>journalMoodReasonLimit;
-          setLimit(tooLong);
-          if(!tooLong)setText(updated);
-        }} onBlur={()=>void flush()}/>
-    </label>
+              </button>}/>
+          </div>;
+        })}
+      </div>
+      <div className="journal-section-line" data-assigned data-task-id={current?.conclusion ? legacyNoteTodoId(selectionKey,201) : undefined}>
+        <JournalInlineField title="Fazit" assigned preferences={preferences} text={current?.conclusion ?? ""}
+          runs={current?.conclusionRuns} onChange={(value,runs)=>{
+            const updated=updateJournalMood(date,text,{conclusion:value,conclusionRuns:runs});
+            const entry=readJournalMoodEntry(date,updated);
+            const tooLong=!!entry && describeJournalMood(entry).length>journalMoodReasonLimit;
+            setLimit(tooLong);
+            if(!tooLong)setText(updated);
+          }} onBlur={()=>void flush()}/>
+      </div>
+    </>}
     {(error || limit) && <span role="alert">{error || "Die Stimmungseinträge sind zu lang."}</span>}
   </div>;
 }
@@ -286,6 +228,35 @@ function JournalFieldEditor({field,value,noteKey,onSave,preferences}:{
   </div>;
 }
 
+function JournalInlineField({title,assigned,text,runs,preferences,onChange,onBlur,onFocus}:{
+  title:string;assigned:boolean;text:string;runs?:NoteRun[];preferences:NotePreferences;
+  onChange:(text:string,runs:NoteRun[])=>void;onBlur:()=>void;onFocus?:()=>void;
+}) {
+  const prefix=useRef<HTMLButtonElement>(null);
+  const editor=useRef<HTMLDivElement>(null);
+  const [width,setWidth]=useState(0);
+  useEffect(()=>{
+    const button=prefix.current;
+    if(!button)return;
+    const measure=()=>setWidth(button.offsetWidth+6);
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(button);
+    return ()=>observer.disconnect();
+  },[]);
+  return <>
+    <button ref={prefix} className="journal-section-prefix" type="button" title={title}
+      onMouseDown={event=>event.preventDefault()}
+      onClick={()=>editor.current?.querySelector<HTMLElement>(".rich-note-field")?.focus({preventScroll:true})}>
+      {title.replace(/[:\s]+$/,"")}:
+    </button>
+    <div ref={editor} style={{textIndent:assigned?width:undefined}}>
+      <RichNoteLine text={text} runs={runs} label={title} preferences={preferences} placeholder="" maxLength={10000}
+        onFocus={onFocus} onChange={onChange} onBlur={onBlur}/>
+    </div>
+  </>;
+}
+
 function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSelection,preferences}:{
   field:JournalField;date:string;notes:Record<string,string>;onSave:(key:string,value:string)=>Promise<void>;onRemove:()=>void;lessons:string[];
   registerSelection?:RegisterNotebookSelection;preferences:NotePreferences;
@@ -307,11 +278,9 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSe
   });
   const [chosen,setChosen]=useState(false);
   const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
-  const [prefixWidth,setPrefixWidth]=useState(0);
   const editor=useRef<HTMLDivElement>(null);
   const focusEditor=()=>editor.current?.querySelector<HTMLElement>(".rich-note-field")?.focus({preventScroll:true});
   const content=journalFieldContent(section.text);
-  const prefix=useRef<HTMLButtonElement>(null);
   const menuRef=useRef<HTMLDivElement>(null);
   const closeMenu=()=>{setMenu(null);focusEditor();};
   const assigned=chosen || !!content.text || !!lessons.length;
@@ -328,16 +297,7 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSe
     document.addEventListener("pointerdown",dismiss,true);
     return ()=>document.removeEventListener("pointerdown",dismiss,true);
   },[menu]);
-  useEffect(()=>{
-    const element=prefix.current;
-    if(!element)return;
-    const measure=()=>setPrefixWidth(element.offsetWidth+6);
-    measure();
-    const observer=new ResizeObserver(measure);
-    observer.observe(element);
-    return ()=>observer.disconnect();
-  },[]);
-  return <div className="journal-section-line" data-section-id={field.id}
+  return <div ref={editor} className="journal-section-line" data-section-id={field.id}
     data-task-id={section.text?legacyNoteTodoId(sectionKey,0):undefined}
     data-assigned={assigned}
     onContextMenu={event=>{
@@ -346,13 +306,9 @@ function JournalSectionLine({field,date,notes,onSave,onRemove,lessons,registerSe
       const rect=event.currentTarget.getBoundingClientRect();
       setMenu({x:event.clientX || rect.left,y:event.clientY || rect.bottom});
     }}>
-    <button ref={prefix} className="journal-section-prefix" type="button"
-      title={field.title} onMouseDown={event=>event.preventDefault()} onClick={focusEditor}>{field.title.replace(/[:\s]+$/,"")}:</button>
-    <div ref={editor} style={{textIndent:assigned?`${prefixWidth}px`:undefined}}>
-      <RichNoteLine {...content} label={field.title} preferences={preferences} placeholder="" maxLength={10000}
-        onFocus={()=>setChosen(true)} onChange={(value,runs)=>section.setText(journalFieldValue(value,runs))}
-        onBlur={()=>{void section.flush();setChosen(false);}}/>
-    </div>
+    <JournalInlineField title={field.title} assigned={assigned} {...content} preferences={preferences}
+      onFocus={()=>setChosen(true)} onChange={(value,runs)=>section.setText(journalFieldValue(value,runs))}
+      onBlur={()=>{void section.flush();setChosen(false);}}/>
     {menu && createPortal(<div ref={menuRef} className="journal-section-menu" onClick={event=>event.stopPropagation()}
       onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(null);}}
       onKeyDown={event=>{
@@ -417,7 +373,7 @@ function JournalLayoutEditor({fields,onChange,onSave,onSticker,available,busy}:{
   </section>;
 }
 
-export default function NotebookJournal({date,notes,moods,lessons,preferences,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods,initialHeft,onOpenHeft,registerSelection}:{
+export default function NotebookJournal({date,notes,moods,lessons,preferences,todos,events,connections,onDate,onCalendarPeriod,onClose,onSave,embedded=false,startInMood=false,calendarMoods,onToggleCalendarMoods,initialHeft,onOpenHeft,registerSelection}:{
   embedded?:boolean;
   startInMood?:boolean;
   calendarMoods?:boolean;
@@ -426,6 +382,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   onOpenHeft?:(id:string)=>void;
   registerSelection?:RegisterNotebookSelection;
   date:string;notes:Record<string,string>;moods:Record<string,NotebookMood>;lessons:NotebookLesson[];
+  todos:Todo[];events:CalendarEvent[];connections:CalendarConnection[];
   preferences:NotePreferences;onDate:(date:string)=>void;onClose:()=>void;
   onCalendarPeriod:(date:string,view:"week"|"month"|"year")=>void;
   onSave:(key:string,value:string)=>Promise<void>;
@@ -439,6 +396,29 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   useEffect(()=>setLayoutDraft(null),[date]);
   const [preview,setPreview]=useState<BrowsePeriod|null>(null);
   const [previewAnchor,setPreviewAnchor]=useState(date);
+  const previewHover=usePreviewHover(()=>setPreview(null));
+  const dateStrip=useRef<HTMLDivElement>(null);
+  const [arrowPositions,setArrowPositions]=useState<DOMRect[]|null>(null);
+  const today=date===dateKey(new Date());
+  const pinnedArrows=embedded && section==="page" && !today ? arrowPositions : null;
+  useLayoutEffect(()=>{
+    if(!arrowPositions || pinnedArrows)return;
+    if(embedded && section==="page" && today && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+      dateStrip.current?.querySelectorAll<HTMLButtonElement>(".journal-date-arrow").forEach((arrow,index)=>{
+        const rect=arrow.getBoundingClientRect();
+        const position=arrowPositions[index];
+        if(!position)return;
+        const transform=`translate(${position.left-rect.left}px,${position.top-rect.top}px)`;
+        arrow.animate([{transform},{transform:"none"}],{duration:220,easing:"ease-out"});
+      });
+    }
+    setArrowPositions(null);
+  },[arrowPositions,pinnedArrows,today,section,embedded]);
+  const rememberArrows=()=>{
+    if(!embedded || section!=="page" || arrowPositions)return;
+    const arrows=dateStrip.current?.querySelectorAll(".journal-date-arrow");
+    if(arrows?.length)setArrowPositions(Array.from(arrows,arrow=>arrow.getBoundingClientRect()));
+  };
   const previewScroll=usePeriodPreviewScroll(direction=>{
     if(preview)setPreviewAnchor(anchor=>stepCalendarPeriod(anchor,preview,direction));
   });
@@ -613,23 +593,30 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
   };
   const saveBookmarks=(next:Bookmark[])=>void onSave("journal-bookmarks",JSON.stringify(next)).catch(err=>setError(err.message));
   const shown=preview ? periodRange(`${preview}:${previewAnchor}`) : null;
-  const dateControls=<div className="journal-date" onMouseLeave={()=>setPreview(null)}>
-              <button type="button" className="journal-date-arrow" aria-label="Vorheriger Tag" onClick={()=>stepDate(-1)}><ArrowLeft size={19}/></button>
+  const dateArrow=(direction:-1|1,position?:DOMRect)=>{
+    const Icon=direction===-1?ArrowLeft:ArrowRight;
+    return <button key={direction} type="button" className="journal-date-arrow"
+      aria-label={direction===-1?"Vorheriger Tag":"Nächster Tag"}
+      aria-hidden={!position && !!pinnedArrows || undefined}
+      data-arrow-pinned={position ? true : undefined}
+      style={position ? {left:position.left,top:position.top,width:position.width,height:position.height}
+        : pinnedArrows ? {visibility:"hidden"} : undefined}
+      onClick={()=>{rememberArrows();stepDate(direction);}}><Icon size={19}/></button>;
+  };
+  const dateControls=<div ref={dateStrip} className="journal-date" {...previewHover}>
+              {dateArrow(-1)}
               {(["week","month","year"] as const).map((period,index)=>
                 <button key={period} type="button"
                   aria-label={`${period==="week"?"Wochen":period==="month"?"Monats":"Jahres"}kalender öffnen`}
                   onMouseEnter={()=>showPreview(period)} onFocus={()=>showPreview(period)}
                   onClick={()=>enterCalendar(period)}>{index===0?selected.getDate()+".":index===1?selected.toLocaleDateString("de-DE",{month:"long"}):selected.getFullYear()}</button>)}
-              <button type="button" className="journal-date-arrow" aria-label="Nächster Tag" onClick={()=>stepDate(1)}><ArrowRight size={19}/></button>
+              {dateArrow(1)}
+              {pinnedArrows && createPortal(pinnedArrows.map((position,index)=>dateArrow(index===0?-1:1,position)),document.body)}
               {shown && <div ref={previewScroll} className="journal-date-grid" data-period={preview}>
                 <strong className="date-preview-label">{preview==="year"?shown.start.slice(0,4):preview==="month"?
                   parseDate(shown.start).toLocaleDateString("de-DE",{month:"long",year:"numeric"}):`${dateLabel(shown.start)} – ${dateLabel(shown.end)}`}</strong>
-                {preview==="year" ? Array.from({length:12},(_,i)=>new Date(Number(shown.start.slice(0,4)),i,1)).map(month=>
-                  <div key={dateKey(month)} className="journal-mini-month"><strong>{month.toLocaleDateString("de-DE",{month:"short"})}</strong>
-                    {periodRange(`month:${dateKey(month)}`)?.days.map(day=><button key={day} type="button" title={dateLabel(day)} onClick={()=>choose(day)}>{Number(day.slice(-2))}</button>)}
-                  </div>) : shown.days.map(day=><button key={day} type="button" aria-current={day===date?"date":undefined} onClick={()=>choose(day)}>
-                    {preview==="week"?parseDate(day).toLocaleDateString("de-DE",{weekday:"short"})+" ":""}{Number(day.slice(-2))}
-                  </button>)}
+                <CalendarOverview period={preview+":"+previewAnchor} todos={todos} events={events} connections={connections}
+                  onPick={choose} onNavigatePeriod={({anchor})=>{setPreview("month");setPreviewAnchor(anchor);}}/>
               </div>}
             </div>;
   const viewButtons=<div className="journal-view-buttons" aria-label="Tagebuchansicht">
@@ -809,7 +796,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
                 !page.key.startsWith("journal-heft:"))) && <p>In diesem Zeitraum gibt es keine Einträge.</p>}
             </div> : section==="moods" ? <>
               <MoodTracker date={date} moods={moods} onDay={choose} renderDay={day=>
-                <JournalMoodRow key={day} date={day} value={moods[day]} stored={notes[journalMoodKey(day)]}
+                <JournalMoodRow key={day} preferences={preferences} date={day} value={moods[day]} stored={notes[journalMoodKey(day)]}
                   registerSelection={registerSelection} save={text=>onSave(journalMoodKey(day),text)}/>}/>
               {onToggleCalendarMoods && <button className="secondary-button mood-main-calendar-toggle" type="button"
                 aria-pressed={calendarMoods} onClick={onToggleCalendarMoods}>Farben auch im Hauptkalender</button>}
@@ -820,7 +807,7 @@ export default function NotebookJournal({date,notes,moods,lessons,preferences,on
                   onClick={()=>setLayoutDraft([...fields,{id:crypto.randomUUID(),title:""}])}><Plus size={15}/></button>
                 {dateControls}
               </>}
-              mood={<JournalMoodRow date={date} registerSelection={registerSelection} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
+              mood={<JournalMoodRow preferences={preferences} date={date} registerSelection={registerSelection} value={moods[date]} stored={notes[journalMoodKey(date)]} save={text=>onSave(journalMoodKey(date),text)}/>}
               sections={pageFields.map(field=><JournalSectionLine key={field.id} date={date} field={field} notes={notes} onSave={onSave} registerSelection={registerSelection} preferences={preferences}
                 onRemove={()=>void hideSection(field.id)}
                 lessons={field.id===learningsSticker.id ? lessons.filter(lesson=>lesson.date===date).map(lesson=>lesson.text) : []}/>)}
