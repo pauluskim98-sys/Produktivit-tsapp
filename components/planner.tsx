@@ -33,7 +33,7 @@ import { goalRange } from "@/lib/goals";
 import ResourceDrawer from "./resource-drawer";
 import InboxNotes from "./inbox-notes";
 import NotebookColumns from "./notebook-columns";
-import { readJournalMood, readJournalMoodEntry } from "@/lib/journal-layout";
+import { moodPointText, readJournalMood, readJournalMoodEntry } from "@/lib/journal-layout";
 import NotebookJournal from "./notebook-journal";
 import CalendarSearch, { type CalendarSearchResult } from "./calendar-search";
 import CalendarSubscriptionSettings from "./calendar-subscription-settings";
@@ -1359,7 +1359,8 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           const entry=readJournalMoodEntry(key.slice("journal-mood:".length),
             localStorage.getItem("lifemap-journal-mood-draft:"+key.slice("journal-mood:".length)) ?? state.dayNotes[key] ?? "");
           const i=Number(index);
-          const text=i===200?entry?.reason:i<100?entry?.points?.pro[i]:entry?.points?.contra[i-100];
+          const point=i<100 ? entry?.points?.pro[i] : entry?.points?.contra[i-100];
+          const text=i===200 ? entry?.reason : i===201 ? entry?.conclusion : point===undefined ? "" : moodPointText(point);
           return text ? [{text,box:false}] : [];
         }
         const line=readNoteLines(draft ?? state.dayNotes[key] ?? "")[Number(index)];

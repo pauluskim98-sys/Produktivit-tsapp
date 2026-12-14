@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, ChevronLeft, ChevronRight, TrendingUp } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { periodRange, stepCalendarPeriod, type BrowsePeriod } from "@/lib/calendar-interactions";
 import { dateKey, parseDate } from "@/lib/dates";
 import { moodBands, moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
@@ -15,8 +15,8 @@ const monthDate = new Intl.DateTimeFormat("de-DE",{month:"long"});
 const monthYear = new Intl.DateTimeFormat("de-DE",{month:"long",year:"numeric"});
 const scoreY = (score:number) => (10.5-score)*10;
 
-export default function MoodTracker({date,moods,onDay}:{
-  date:string;moods:Record<string,NotebookMood>;onDay:(day:string)=>void;
+export default function MoodTracker({date,moods,onDay,renderDay}:{
+  date:string;moods:Record<string,NotebookMood>;onDay:(day:string)=>void;renderDay:(day:string)=>ReactNode;
 }) {
   const [period,setPeriod]=useState<BrowsePeriod>("week");
   const [mode,setMode]=useState<"chart"|"calendar">("chart");
@@ -101,6 +101,11 @@ export default function MoodTracker({date,moods,onDay}:{
       {moodBands.map(({through,color,label},i)=><span key={label}>
         <i style={{backgroundColor:color}}/>{(moodBands[i-1]?.through ?? 0)+1}–{through} {label}
       </span>)}
+    </div>
+    <div className="mood-tracker-day">
+      <label>Tag <input type="date" aria-label="Tag für Stimmung und Fazit" value={anchor}
+        onChange={event=>{if(event.target.value)setAnchor(event.target.value);}}/></label>
+      {renderDay(anchor)}
     </div>
   </section>;
 }

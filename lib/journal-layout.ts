@@ -107,14 +107,22 @@ export function journalFutureFieldsFor(notes: Record<string, string>, date: stri
   return [];
 }
 
-export type JournalMoodPoints = {pro:string[];contra:string[]};
-type JournalMoodEntry = (NotebookMood | {date:string;score:null;reason:string}) & {points?:JournalMoodPoints};
+export type JournalMoodPoint = string | {text:string; strong:true};
+export type JournalMoodPoints = {pro:JournalMoodPoint[];contra:JournalMoodPoint[]};
+type JournalMoodEntry = (NotebookMood | {date:string;score:null;reason:string}) & {
+  points?:JournalMoodPoints;
+  conclusion?:string;
+};
 
+export const moodPointText=(point:JournalMoodPoint)=>typeof point==="string"?point:point.text;
+export const moodPointStrong=(point:JournalMoodPoint)=>typeof point!=="string";
+export const orderMoodPoints=(points:JournalMoodPoint[])=>[...points].sort((a,b)=>Number(moodPointStrong(b))-Number(moodPointStrong(a)));
 export function describeJournalMood(entry:JournalMoodEntry) {
   return [
     entry.reason,
-    ...(entry.points?.pro.filter(Boolean).map(text=>"+ "+text) ?? []),
-    ...(entry.points?.contra.filter(Boolean).map(text=>"− "+text) ?? []),
+    ...(entry.points?.pro.map(moodPointText).filter(Boolean).map(text=>"+ "+text) ?? []),
+    ...(entry.points?.contra.map(moodPointText).filter(Boolean).map(text=>"− "+text) ?? []),
+    entry.conclusion && "Fazit: "+entry.conclusion,
   ].filter(Boolean).join("\n");
 }
 export function readJournalMoodEntry(date: string, value: string): JournalMoodEntry | undefined {
@@ -123,23 +131,30 @@ export function readJournalMoodEntry(date: string, value: string): JournalMoodEn
     if (mood?.date !== date) return;
     const entry = mood.score === null && typeof mood.reason === "string"
       ? {date,score:null,reason:mood.reason}
-      : normalizeMood(mood);
-    if(!entry) return;
-    if(mood.points === undefined) return entry;
+      : normalizeMood({date,score:mood.score,reason:mood.reason,scale:mood.scale});
+    if(!entry || (mood.conclusion!==undefined && typeof mood.conclusion!=="string")) return;
+    const conclusion=mood.conclusion ? {conclusion:mood.conclusion as string} : {};
+    if(mood.points === undefined) return {...entry,...conclusion};
     const {pro,contra}=mood.points ?? {};
-    if(![pro,contra].every(rows=>Array.isArray(rows) && rows.length<=100 && rows.every(item=>typeof item==="string")))return;
-    return {...entry,points:{pro,contra}};
+    const valid=(item:unknown):item is JournalMoodPoint=>typeof item==="string" || (
+      !!item && typeof item==="object" && "text" in item && typeof item.text==="string" &&
+      "strong" in item && item.strong===true
+    );
+    if(![pro,contra].every(rows=>Array.isArray(rows) && rows.length<=100 && rows.every(valid)))return;
+    return {...entry,...conclusion,points:{pro:orderMoodPoints(pro),contra:orderMoodPoints(contra)}};
   } catch {}
 }
 
 export function readJournalMood(date: string, value: string): NotebookMood | undefined {
   const mood=readJournalMoodEntry(date,value);
-  return mood && mood.score!==null ? {...mood,reason:describeJournalMood(mood)} : undefined;
+  return mood && mood.score!==null ? {date,score:mood.score,scale:mood.scale,reason:describeJournalMood(mood)} : undefined;
 }
-export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string;points?:JournalMoodPoints}) {
+export function updateJournalMood(date:string,value:string,patch:{score?:number|null;reason?:string;points?:JournalMoodPoints;conclusion?:string}) {
   const current=readJournalMoodEntry(date,value);
   const score=patch.score===undefined?current?.score ?? null:patch.score;
   const reason=patch.reason ?? current?.reason ?? "";
   const points=patch.points ?? current?.points;
-  return JSON.stringify(score===null && !reason && !points?null:{date,score,reason,scale:10,points});
+  const conclusion=patch.conclusion ?? current?.conclusion ?? "";
+  return JSON.stringify(score===null && !reason && !points && !conclusion ? null :
+    {date,score,reason,scale:10,points,conclusion:conclusion || undefined});
 }

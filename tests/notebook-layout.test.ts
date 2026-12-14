@@ -228,3 +228,21 @@ test("journal mood points retain both lists, the rating and an older explanation
   assert.equal(readJournalMood(date,saved),undefined);
   assert.deepEqual(readJournalMoodEntry(date,saved)?.points,{pro:["Zeit im Freien",""],contra:["Wenig Schlaf"]});
 });
+
+test("daily mood conclusions survive score changes and strong points sort first", async () => {
+  const { readJournalMood, readJournalMoodEntry, updateJournalMood } = await import("../lib/journal-layout.ts");
+  const date="2026-12-05";
+  const points={pro:["Spaziergang",{text:"Gutes Gespräch",strong:true as const},"Kaffee"],
+    contra:["Lärm",{text:"Wenig Schlaf",strong:true as const}]};
+  const saved=updateJournalMood(date,"",{score:8,points,conclusion:"Morgen früher schlafen."});
+  const updated=updateJournalMood(date,saved,{score:5});
+  const entry=readJournalMoodEntry(date,updated);
+  assert.equal(entry?.conclusion,"Morgen früher schlafen.");
+  assert.deepEqual(entry?.points,{
+    pro:[{text:"Gutes Gespräch",strong:true},"Spaziergang","Kaffee"],
+    contra:[{text:"Wenig Schlaf",strong:true},"Lärm"],
+  });
+  assert.match(readJournalMood(date,updated)?.reason ?? "",/Fazit: Morgen früher schlafen\./);
+  assert.equal(readJournalMoodEntry(date,updateJournalMood(date,updated,{score:null}))?.conclusion,"Morgen früher schlafen.");
+  assert.equal(readJournalMoodEntry(date,updateJournalMood(date,"",{conclusion:"Ohne Wertung"}))?.conclusion,"Ohne Wertung");
+});

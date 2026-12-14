@@ -13,7 +13,7 @@ function validNote(date: unknown, content: unknown): asserts date is string {
   const moodDate = typeof date === "string" && date.startsWith("journal-mood:") ? date.slice("journal-mood:".length) : null;
   const moodEntry = moodDate && typeof content === "string" ? readJournalMoodEntry(moodDate,content) : undefined;
   const longMoodEntry = isDateKey(moodDate) && typeof content === "string" && content.length>10000 &&
-    content.length<=journalMoodReasonLimit*6+1100 && !!moodEntry && describeJournalMood(moodEntry).length<=journalMoodReasonLimit;
+    content.length<=journalMoodReasonLimit*6+7100 && !!moodEntry && describeJournalMood(moodEntry).length<=journalMoodReasonLimit;
   if (typeof date !== "string" || (date !== "inbox" && date !== "storage" && !isJournalKey(date) &&
     !isDateKey(headerDate) && !periodRange(date) && !notebookFolder(date) && !isNotebookFolder(date) &&
     !(parent && (periodRange(parent) || notebookFolder(parent)))) ||
