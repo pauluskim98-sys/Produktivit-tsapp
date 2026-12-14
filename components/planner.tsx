@@ -3465,6 +3465,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           pointer={newSlot?.pointer}
           titleSuggestions={newSlot?.category?.suggestions}
           preserveCalendarSlot={!!newSlot && !newSlot.category}
+          useSuggestedDuration={!!newSlot?.pointer && !newSlot.drawn}
           showSchedule={!newSlot?.drawn}
           pauseMode={!!newSlot?.drawn}
           todo={{
@@ -3933,6 +3934,7 @@ function Detail({
   pointer,
   titleSuggestions,
   preserveCalendarSlot = false,
+  useSuggestedDuration = false,
   editSchedule = false,
   showSchedule = true,
   pauseMode = false,
@@ -3950,6 +3952,7 @@ function Detail({
   pointer?: CalendarPointer;
   titleSuggestions?: string[];
   preserveCalendarSlot?: boolean;
+  useSuggestedDuration?: boolean;
   editSchedule?: boolean;
   showSchedule?: boolean;
   pauseMode?:boolean;
@@ -4089,7 +4092,7 @@ function Detail({
   };
   const chooseTemplate=(row:TaskTemplate)=>{
     rememberDraft();
-    const next=applyTaskTemplate(draft,row,preserveCalendarSlot||!isNew);
+    const next=applyTaskTemplate(draft,row,preserveCalendarSlot||!isNew,useSuggestedDuration);
     setDraft(next);setChosenTemplate(row.title);setTitleChoicesOpen(false);setTitleIndex(-1);
   };
   const [repeatDays, setRepeatDays] = useState<number[]|null>(null),
@@ -4137,10 +4140,10 @@ function Detail({
   const [selectedTitleDetail,setSelectedTitleDetail]=useState<string|null>(null);
   const titleField=useRef<HTMLTextAreaElement>(null);
   const readTitle = (raw=draft.title) => {
-    const text=titleSuggestions ? parseQuadrant(raw).title : raw;
-    if(!isNew && raw===todo.title)return {
+    if((!isNew && raw===todo.title) || raw===chosenTemplate)return {
       title:raw,description:"",plannedDate:undefined,time:undefined,duration:undefined,location:undefined,repeatDays:[] as number[],repeatInterval:1,spans:[],
     };
+    const text=titleSuggestions ? parseQuadrant(raw).title : raw;
     const today=dateKey(new Date());
     const date=draft.plannedDate || today;
     const parsed=screenshot && !ignoredTitleDetails.size
@@ -4169,7 +4172,7 @@ function Detail({
   const titleHighlight=useRef<HTMLDivElement>(null);
   const highlightedTitle=draft.title.slice(0,recognized.spans[0]?.start ?? draft.title.length);
   const extractTitle = (raw = draft.title) => {
-    const categoryEntry = titleSuggestions ? parseQuadrant(raw) : undefined;
+    const categoryEntry = titleSuggestions && raw!==chosenTemplate ? parseQuadrant(raw) : undefined;
     const parsed = readTitle(raw);
     const tags=parsed.plannedDate ? draft.tags.filter((tag)=>tag!=="auto:day") : draft.tags;
     return {

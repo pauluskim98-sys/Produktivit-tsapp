@@ -50,15 +50,18 @@ test("appointment suggestions count the last 14 days, retain two months, and cou
   assert.equal(suggestions[0].category,"");
 });
 
-test("appointment suggestions retain the new date and time but copy duration and details",()=>{
-  const result=applyTaskTemplate(task,{category:"",title:"Lernen",uses:2,source:"appointment",
-    settings:{...settings,deadline:"2026-10-02"}},true);
-  assert.equal(result.plannedDate,task.plannedDate);
-  assert.equal(result.time,task.time);
-  assert.equal(result.deadline,task.deadline);
-  assert.equal(result.duration,90);
-  assert.equal(result.description,settings.description);
-  assert.deepEqual(result.tags,[]);
+test("appointment suggestions reuse only title, color, location and travel for a drawn slot",()=>{
+  const result=applyTaskTemplate(task,{category:"learning",title:"Lernen",uses:2,source:"appointment",
+    settings:{...settings,deadline:"2026-10-02",location:"Bibliothek",travelBefore:20,travelAfter:15,travelMode:"bike",
+      notes:"Alt",priority:"high",reminder:true,tags:["c:learning"]}},true);
+  assert.deepEqual(result,{...task,title:"Lernen",color:"blue",location:"Bibliothek",travelBefore:20,travelAfter:15,travelMode:"bike"});
+});
+
+test("an appointment started by clicking a slot may reuse the suggested duration",()=>{
+  const suggestion={category:"",title:"Lernen",uses:2,source:"appointment" as const,settings};
+  assert.equal(applyTaskTemplate(task,suggestion,true,true).duration,90);
+  assert.equal(applyTaskTemplate(task,{...suggestion,settings:{}},true,true).duration,task.duration);
+  assert.equal(applyTaskTemplate(task,suggestion,false).duration,task.duration);
 });
 
 test("appointment color families keep number shortcuts and save their shades", () => {

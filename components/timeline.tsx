@@ -307,6 +307,7 @@ function TimedTask({
         className={`side-handle side-${edge}`}
         aria-label={`${todo.title} nach ${edge === "left" ? "links" : "rechts"} auf weitere Tage erweitern`}
         onPointerDown={(e) => {
+          if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
           const bounds = e.currentTarget
@@ -394,9 +395,9 @@ function TimedTask({
     e: React.PointerEvent<HTMLButtonElement>,
     edge: "start" | "end",
   ) {
+    if (saving || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    if (saving) return;
     const scroller = e.currentTarget.closest(
       ".timeline-scroll",
     ) as HTMLElement | null;

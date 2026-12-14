@@ -69,8 +69,20 @@ export function templateSettings(todo: Todo): Partial<Todo> {
   };
 }
 
-export function applyTaskTemplate(current: Todo, template: TaskTemplate, preserveSlot: boolean): Todo {
+export function applyTaskTemplate(current: Todo, template: TaskTemplate, preserveSlot: boolean, useSuggestedDuration = false): Todo {
   const settings = template.settings ?? {};
+  if (template.source === "appointment") {
+    return {
+      ...current,
+      title: template.title,
+      color: settings.color ?? current.color,
+      location: settings.location || current.location,
+      travelBefore: settings.travelBefore ?? current.travelBefore,
+      travelAfter: settings.travelAfter ?? current.travelAfter,
+      travelMode: settings.travelMode || current.travelMode,
+      duration: useSuggestedDuration ? settings.duration ?? current.duration : current.duration,
+    };
+  }
   const categories = [...new Set([...current.tags, ...(settings.tags ?? []), ...(template.category?["c:"+template.category]:[])])];
   return {
     ...current,
@@ -83,7 +95,6 @@ export function applyTaskTemplate(current: Todo, template: TaskTemplate, preserv
     title: template.title,
     tags: categories,
     subtasks: settings.subtasks?.map(task => ({ ...task, id: crypto.randomUUID(), done: false })) ?? current.subtasks,
-    ...(template.source==="appointment" ? {plannedDate:current.plannedDate,time:current.time,deadline:current.deadline} :
-      preserveSlot ? { plannedDate: current.plannedDate, time: current.time, duration: current.duration ?? settings.duration ?? null } : {}),
+    ...(preserveSlot ? { plannedDate: current.plannedDate, time: current.time, duration: current.duration ?? settings.duration ?? null } : {}),
   };
 }

@@ -8838,7 +8838,6 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 [data-theme="dark"] .timeline-day-head.is-today {background:color-mix(in srgb,var(--green) 13%,var(--surface));}
 
 .appointment-pause-strip { position:absolute; inset:6px auto 6px 7px; width:6px; z-index:4; cursor:crosshair; }
-.appointment-pause-strip:hover { background:color-mix(in srgb,currentColor 15%,transparent); }
 .calendar-drag-copy .calendar-time-caption { visibility:visible !important; }
 .calendar-drag-copy .timed-main { padding-top:12px; }
 
@@ -8864,6 +8863,22 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
 
 .timed-task :is(.resize-handle,.side-handle),
 .imported-timed-event .resize-handle {background:transparent;box-shadow:none;}
+.timed-task .resize-handle, .imported-timed-event .resize-handle {
+  left:8px;
+  right:8px;
+  width:auto;
+  height:min(8px,30%);
+  z-index:7;
+  cursor:ns-resize;
+}
+.timed-task .side-handle {
+  top:0;
+  bottom:0;
+  width:min(11px,30%);
+  cursor:ew-resize;
+}
+.timed-task .side-left {left:-3px;}
+.timed-task .side-right {right:-1px;}
 .planner-selection-menu[data-calendar-menu] .color-picker {
   display:grid;
   grid-template-columns:repeat(8,24px);
