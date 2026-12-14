@@ -1,4 +1,4 @@
-import { richNoteOffset } from "./rich-note-line";
+import { richNoteOffset, richNotePoint } from "./rich-note-line";
 
 type Point = { field:HTMLElement; row:number; node:Node; offset:number };
 export type NotebookTextRange = {
@@ -35,16 +35,5 @@ export function notebookTextRange(anchor:Point,focus:Point):NotebookTextRange|nu
 
 export function focusNotebookText(field:HTMLElement,offset:number) {
   field.focus({preventScroll:true});
-  const walker=document.createTreeWalker(field,NodeFilter.SHOW_TEXT);
-  for(let node=walker.nextNode();node;node=walker.nextNode()){
-    const length=node.textContent?.length ?? 0;
-    if(offset<=length){window.getSelection()?.collapse(node,offset);return;}
-    offset-=length;
-  }
-  const range=document.createRange();
-  range.selectNodeContents(field);
-  range.collapse(false);
-  const selection=window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  window.getSelection()?.collapse(...richNotePoint(field,offset));
 }

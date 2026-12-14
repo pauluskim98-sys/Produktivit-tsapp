@@ -60,6 +60,28 @@ export function richNoteOffset(editor:HTMLElement,node:Node,offset:number) {
   fragment.append(prefix.cloneContents());
   return readRuns(fragment).reduce((count,run)=>count+run.text.length,0);
 }
+export function richNotePoint(editor:HTMLElement,offset:number):[Node,number] {
+  const walker=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    const length=node.textContent?.length ?? 0;
+    if(offset<=length)return [node,Math.max(0,offset)];
+    offset-=length;
+  }
+  return [editor,editor.childNodes.length];
+}
+
+function updateEditor(editor:HTMLElement,runs:NoteRun[]) {
+  const selection=window.getSelection();
+  const anchor=selection?.anchorNode,focus=selection?.focusNode;
+  const offsets=selection && anchor && focus && editor.contains(anchor) && editor.contains(focus) ? [
+    richNoteOffset(editor,anchor,selection.anchorOffset),
+    richNoteOffset(editor,focus,selection.focusOffset),
+  ] : null;
+  renderRuns(editor,runs);
+  if(offsets && selection)selection.setBaseAndExtent(
+    ...richNotePoint(editor,offsets[0]),...richNotePoint(editor,offsets[1]),
+  );
+}
 export type TodoFlag = "red" | "yellow" | "green";
 export default function RichNoteLine({text,runs,label,preferences,onChange,onBlur,onFocus,onFiles,autoFocus=false,compact=false,placeholder="Notiz schreiben …",onCaret,onKeyDown,maxLength,onMakeTodos,onTodoFlag,todoFlag,onFormatTextRange,canFlagTextRange}:{
   text:string;runs?:NoteRun[];label:string;preferences:NotePreferences;
@@ -77,6 +99,7 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   const menu=useRef<HTMLDivElement>(null);
   const selection=useRef<Range|null>(null);
   const last=useRef("");
+  const composing=useRef(false);
   const [open,setOpen]=useState(false);
   const [position,setPosition]=useState({x:0,y:0,above:true});
   const captureSelection=useCallback(()=>{
@@ -115,7 +138,10 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   useLayoutEffect(()=>{
     const current=runs || (text?[{text}]:[]);
     const signature=JSON.stringify(current);
-    if(field.current && last.current!==signature){renderRuns(field.current,current);last.current=signature;}
+    const editor=field.current;
+    if(!editor || composing.current || last.current===signature)return;
+    if(JSON.stringify(readRuns(editor))!==signature)updateEditor(editor,current);
+    last.current=signature;
   },[text,runs]);
   useEffect(()=>{
     if(!open)return;
@@ -133,13 +159,13 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
       richNoteOffset(editor,current.endContainer,current.endOffset)] as const;
   }
   const sync=()=>{
-    if(!field.current)return;
+    if(!field.current || composing.current)return;
     const editor=field.current;
     const placeholder=editor.childNodes.length===1 && editor.firstChild instanceof HTMLBRElement;
     const next=placeholder ? [] : readRuns(editor);
     if(placeholder)editor.replaceChildren();
     if(maxLength && next.reduce((count,run)=>count+run.text.length,0)>maxLength){
-      renderRuns(field.current,runs || [{text}]);return;
+      updateEditor(editor,runs || [{text}]);return;
     }
     onCaret?.(offsets()[0]);
     last.current=JSON.stringify(next);
@@ -167,7 +193,8 @@ export default function RichNoteLine({text,runs,label,preferences,onChange,onBlu
   return <div className="rich-note-line">
     <div ref={field} className="rich-note-field" role="textbox" aria-label={label} aria-multiline="true" contentEditable suppressContentEditableWarning
       data-placeholder={placeholder} style={{fontFamily:noteFontCss[preferences.font],fontSize:compact?Math.max(11,preferences.size-3):preferences.size}}
-      onInput={sync} onBlur={onBlur} onFocus={onFocus} onPointerUp={()=>{onCaret?.(offsets()[0]);captureSelection();}} onKeyUp={()=>{onCaret?.(offsets()[0]);captureSelection();}}
+      onInput={sync} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;sync();}}
+      onBlur={onBlur} onFocus={onFocus} onPointerUp={()=>{onCaret?.(offsets()[0]);captureSelection();}} onKeyUp={()=>{onCaret?.(offsets()[0]);captureSelection();}}
       onKeyDown={event=>onKeyDown?.(event,...offsets())}
       onContextMenu={(event)=>{
         if(!captureSelection())return;

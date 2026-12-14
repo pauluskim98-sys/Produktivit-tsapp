@@ -60,7 +60,7 @@ import {
   ShortcutWelcome,
   ShortcutSettings,
 } from "./shortcut-hints";
-import { eventFlag, isExamAppointment, taskColorForKey, taskColorStyle, taskPriority, type TaskColor } from "@/lib/task-colors";
+import { TASK_COLOR_HEX, TASK_COLOR_VALUES, eventFlag, isExamAppointment, taskColorForKey, taskColorStyle, taskPriority, type TaskColor } from "@/lib/task-colors";
 import ScheduleFields from "./schedule-fields";
 import TimeInput from "./time-input";
 import TodoistSettings from "./todoist-settings";
@@ -462,7 +462,26 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     window.addEventListener("message",sync);
     return ()=>window.removeEventListener("message",sync);
   },[]);
-  const [selectionMenu, setSelectionMenu] = useState<{ x:number; y:number; ids:string[] } | null>(null);
+  const [selectionMenu, setSelectionMenu] = useState<{ x:number; y:number; ids:string[]; appointment?:boolean } | null>(null);
+  const selectionPanel=useAnchoredCalendarPanel(selectionMenu);
+  useEffect(()=>{
+    if(!selectionMenu)return;
+    const dismiss=(event:PointerEvent)=>{
+      if(event.target instanceof Node && !selectionPanel.current?.contains(event.target))setSelectionMenu(null);
+    };
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape")return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setSelectionMenu(null);
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    window.addEventListener("keydown",escape,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",dismiss,true);
+      window.removeEventListener("keydown",escape,true);
+    };
+  },[selectionMenu,selectionPanel]);
   const [selectedTodoBar,setSelectedTodoBar]=useState<{left:number;top:number}|null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   type Change = {
@@ -1796,6 +1815,26 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
       await load();
     }catch(error){handleError(error);}
   };
+  const recolorAppointments=async(ids:string[],color:TaskColor)=>{
+    try{
+      const appointments=state.todos.filter(item=>item.plannedDate && ids.includes(item.id) && item.color!==color);
+      if(appointments.length)await batchUpdate(appointments.map(item=>({...item,color})));
+      const events=state.events.filter(item=>ids.includes(item.id) && item.color!==TASK_COLOR_HEX[color]);
+      const updated=new Set<string>();
+      for(const event of events){
+        const scope=await resolveImportedSeries(event,state.events,calendarTimeZone);
+        const key=event.connectionId+":"+(event.seriesId || calendarWeekdayKey(event,calendarTimeZone)?.key || event.id);
+        if(scope && updated.has(key))continue;
+        const all=scope ? await askSeries(event.title) : false;
+        if(all===null)return;
+        await api("/api/calendar-edit",{action:all?"edit-series":"event",id:event.connectionId,eventId:event.id,
+          scope:all?scope:"event",color:TASK_COLOR_HEX[color],timeZone:calendarTimeZone});
+        if(all)updated.add(key);
+        setState(current=>({...current,events:current.events.map(item=>item.id===event.id?{...item,color:TASK_COLOR_HEX[color]}:item)}));
+      }
+      if(events.length)await load();
+    }catch(error){handleError(error);}
+  };
   const navigateTask = (id: string, key: string, detail = false) => {
     const next = nextTask(
       state.todos.filter((t) => weekKeys.includes(t.plannedDate || "")),
@@ -2514,7 +2553,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         const ids=clicked && !selectedIds.includes(clicked) ? [clicked] : selectedIds;
         if(ids.length){
           event.preventDefault();
-          setSelectionMenu({x:Math.min(event.clientX,Math.max(0,innerWidth-215)),y:Math.min(event.clientY,Math.max(0,innerHeight-135)),ids});
+          const appointment=!!clicked && (state.todos.some(todo=>todo.id===clicked && !!todo.plannedDate) ||
+            state.events.some(item=>item.id===clicked));
+          setSelectionMenu({x:event.clientX,y:event.clientY,ids,appointment});
         }
       }}
       onClickCapture={(event) => {
@@ -2640,12 +2681,22 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           style={areaSelection.rect}
         />
       )}
-      {selectionMenu && <div role="menu" className="planner-selection-menu selection-toolbar" style={{ position:"fixed", top:selectionMenu.y, left:selectionMenu.x, zIndex:1000 }}>
+      {selectionMenu && <section ref={selectionPanel} role="menu" className="planner-selection-menu selection-toolbar"
+        data-calendar-menu={selectionMenu.appointment || undefined}
+        style={{position:"fixed",zIndex:1000}}>
+        {selectionMenu.appointment && <ColorPicker showNumbers={false}
+          value={selectionMenu.ids.length===1 ? (state.todos.find(todo=>todo.id===selectionMenu.ids[0])?.color ??
+            TASK_COLOR_VALUES.find(color=>TASK_COLOR_HEX[color]===state.events.find(item=>item.id===selectionMenu.ids[0])?.color) ?? null) : null}
+          onChange={color=>{setSelectionMenu(null);void recolorAppointments(selectionMenu.ids,color);}}/>}
         {selectionMenu.ids.length===1 && state.events.filter(event=>event.id===selectionMenu.ids[0]).map(event=>
           <button key={event.id} role="menuitem" onClick={()=>{setSelectionMenu(null);void setImportedOptional(event,!event.optional);}}>
             {event.optional?"Optional entfernen":"Als optional markieren"}
           </button>)}
-        <button role="menuitem" onClick={() => { setSelectionMenu(null); void deleteGroup(selectionMenu.ids).catch(handleError); }}>{selectionMenu.ids.length===1?"Löschen":"Auswahl löschen"}</button><button role="menuitem" onClick={() => setSelectionMenu(null)}>Abbrechen</button></div>}
+        <button role="menuitem" onClick={() => {setSelectionMenu(null);void deleteGroup(selectionMenu.ids).catch(handleError);}}>
+          {selectionMenu.ids.length===1?"Löschen":"Auswahl löschen"}
+        </button>
+        {!selectionMenu.appointment && <button role="menuitem" onClick={()=>setSelectionMenu(null)}>Abbrechen</button>}
+      </section>}
       {selectedTodoBar && !selectionMode && <div className="note-format note-selection-toolbar selection-toolbar"
         style={selectedTodoBar} role="group" aria-label="Ausgewählte To-dos markieren">
         {([["red","Rote"],["yellow","Gelbe"],["green","Grüne"]] as const).map(([flag,name])=><button key={flag}

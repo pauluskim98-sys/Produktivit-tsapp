@@ -19,20 +19,22 @@ export default function ColorPicker({
   onChange,
   label = "Farbe",
   expandable = false,
+  showNumbers = true,
 }: {
-  value?: TaskColor;
+  value?: TaskColor | null;
   onChange: (color: TaskColor) => void;
   label?: string;
   expandable?: boolean;
+  showNumbers?: boolean;
 }) {
   const [opened, setOpened] = useState<TaskColorFamily | null>(null);
-  const family = expandable && opened === taskColorFamily(value) ? opened : null;
+  const family = expandable && opened === taskColorFamily(value ?? undefined) ? opened : null;
   const colors = family ? taskColorVariants(family) : TASK_COLOR_FAMILIES;
   return (
     <fieldset className="color-picker" data-expanded={family || undefined}>
       <legend>{label}</legend>
       {colors.map(color => {
-        const shortcut = taskColorShortcut(color);
+        const shortcut = !family && showNumbers ? taskColorShortcut(color) : undefined;
         const description = TASK_COLORS[color];
         const number = taskColorNumber(color);
         const toggle = expandable && !color.includes("-");
@@ -43,7 +45,7 @@ export default function ColorPicker({
             className={`color-swatch color-${color}`}
             style={taskColorStyle(color)}
             aria-label={description}
-            aria-pressed={(value || "green") === color}
+            aria-pressed={(value === undefined ? "green" : value) === color}
             aria-expanded={toggle ? family === color : undefined}
             title={family === color ? `${description} · Zur Grundpalette` : shortcut ? `${description} · ${shortcut}` : description}
             data-shortcut={shortcut && `Taste ${shortcut} · außerhalb der Texteingabe`}
@@ -56,7 +58,7 @@ export default function ColorPicker({
               if (toggle) setOpened(taskColorFamily(color));
             }}
           >
-            <span className="color-swatch-number" aria-hidden="true">{number}</span>
+            {!family && showNumbers && <span className="color-swatch-number" aria-hidden="true">{number}</span>}
             {family === color && <ChevronLeft className="color-family-back" size={10} aria-hidden="true"/>}
           </button>
         );

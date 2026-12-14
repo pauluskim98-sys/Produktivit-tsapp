@@ -2383,19 +2383,6 @@ code {
 .resize-end {
   bottom: 0;
 }
-.resize-handle span {
-  display: block;
-  margin: auto;
-  width: 18px;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.25;
-}
-.resize-handle:hover span,
-.resize-handle:focus-visible span {
-  opacity: 1;
-}
 .calendar-time-caption {
   position: absolute;
   z-index: 1;
@@ -2694,9 +2681,6 @@ code {
 }
 .resize-handle {
   height: 5px;
-}
-.resize-handle span {
-  width: 22px;
 }
 .task-content {
   touch-action: none;
@@ -3451,10 +3435,6 @@ code {
   z-index: 6;
   cursor: ew-resize;
   touch-action: none;
-}
-.side-handle:hover,
-.side-handle:focus {
-  background: #426d5480;
 }
 .side-left {
   left: 0;
@@ -8883,3 +8863,17 @@ button.journal-mood-add:is(:hover,:focus-visible) {opacity:1;}
 }
 [data-checklist-drop="before"]::after {top:0;}
 [data-checklist-drop="after"]::after {bottom:0;}
+
+.timed-task :is(.resize-handle,.side-handle),
+.imported-timed-event .resize-handle {background:transparent;box-shadow:none;}
+.planner-selection-menu[data-calendar-menu] .color-picker {
+  display:grid;
+  grid-template-columns:repeat(8,24px);
+  gap:6px;
+  padding:0 2px 6px;
+}
+.planner-selection-menu[data-calendar-menu] .color-swatch {
+  padding:0;
+  width:24px;
+  height:24px;
+}

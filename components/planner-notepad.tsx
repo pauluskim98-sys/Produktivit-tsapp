@@ -167,7 +167,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   const widthRef=useRef(57);
   const split=useRef<HTMLDivElement>(null);
   const textSelection=useRef<NotebookTextRange|null>(null);
-  const textDrag=useRef<{pointer:number;anchor:NonNullable<ReturnType<typeof notebookTextPoint>>}|null>(null);
+  const textDrag=useRef<{pointer:number;x:number;y:number;anchor:NonNullable<ReturnType<typeof notebookTextPoint>>}|null>(null);
   const [selectedBlanks,setSelectedBlanks]=useState<number[]>([]);
   function clearTextSelection(){
     if(!textSelection.current)return;
@@ -373,7 +373,9 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   }
   function patch(i:number, update:Partial<Line>) { commit(lines.map((l,j)=>i===j?{...l,...update}:l)); }
   function focusLine(index:number,atEnd=false,offset?:number) {
+    const source=document.activeElement;
     requestAnimationFrame(()=>{
+      if(document.activeElement!==source && (document.activeElement!==document.body || source?.isConnected))return;
       const field=split.current?.querySelector<HTMLElement>(
         `[data-notebook-row-index="${index}"] :is(.rich-note-field,textarea)`,
       );
@@ -724,11 +726,12 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       }
       if(event.pointerType!=="mouse")return;
       const anchor=notebookTextPoint(event.target,event.clientX,event.clientY);
-      if(anchor && event.currentTarget.contains(anchor.field))textDrag.current={pointer:event.pointerId,anchor};
+      if(anchor && event.currentTarget.contains(anchor.field))textDrag.current={pointer:event.pointerId,x:event.clientX,y:event.clientY,anchor};
     }}
     onPointerMove={event=>{
       const drag=textDrag.current;
-      if(!drag || drag.pointer!==event.pointerId || !event.buttons)return;
+      if(!drag || drag.pointer!==event.pointerId || !event.buttons ||
+        Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4)return;
       const focus=notebookTextPoint(document.elementFromPoint(event.clientX,event.clientY),event.clientX,event.clientY);
       if(!focus || !event.currentTarget.contains(focus.field))return;
       const next=notebookTextRange(drag.anchor,focus);
@@ -739,6 +742,7 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
       const drag=textDrag.current;
       if(drag?.pointer!==event.pointerId)return;
       textDrag.current=null;
+      if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<4){clearTextSelection();return;}
       const focus=notebookTextPoint(document.elementFromPoint(event.clientX,event.clientY),event.clientX,event.clientY);
       const selection=focus && event.currentTarget.contains(focus.field)?notebookTextRange(drag.anchor,focus):textSelection.current;
       if(!selection){clearTextSelection();return;}

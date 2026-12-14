@@ -211,7 +211,7 @@ function ImportedTimedEvent({event,block,day,start,end,lane,lanes,scale,color,se
         if(key.key!=="ArrowUp" && key.key!=="ArrowDown")return;
         key.preventDefault();key.stopPropagation();
         void commit(resizeImportedEvent(event,edge,key.key==="ArrowUp"?-15:15));
-      }}><span/></button>;
+      }}/>;
   }
   return <article ref={setNodeRef} className={`timed-event imported-timed-event ${selected?"is-selected":""}`}
     data-optional-event={event.optional || undefined}
@@ -484,9 +484,7 @@ function TimedTask({
             );
           }
         }}
-      >
-        <span />
-      </button>
+      />
     );
   }
   return (
