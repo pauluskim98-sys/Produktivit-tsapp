@@ -10,6 +10,7 @@ export interface Todo {
   calendarGroupColor?: string;
   id: string;
   title: string;
+  suggestionCore?: string;
   description: string;
   descriptionRuns?: NoteRun[];
   notes: string;

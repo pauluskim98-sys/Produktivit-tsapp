@@ -169,11 +169,13 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
   const textSelection=useRef<NotebookTextRange|null>(null);
   const textDrag=useRef<{pointer:number;x:number;y:number;anchor:NonNullable<ReturnType<typeof notebookTextPoint>>}|null>(null);
   const [selectedBlanks,setSelectedBlanks]=useState<number[]>([]);
+  const [selectedBoxes,setSelectedBoxes]=useState<number[]>([]);
   function clearTextSelection(){
     if(!textSelection.current)return;
     textSelection.current=null;
     CSS.highlights?.delete("notebook-text");
     setSelectedBlanks([]);
+    setSelectedBoxes([]);
   }
   useEffect(()=>{
     const clearOutside=(event:PointerEvent)=>{
@@ -396,9 +398,16 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     });
   }
   function editableRange(selection:NotebookTextRange){
-    return new Set(Array.from(split.current?.querySelectorAll<HTMLElement>("[data-notebook-row-index] .rich-note-field") ?? [])
+    const rows=new Set(Array.from(split.current?.querySelectorAll<HTMLElement>("[data-notebook-row-index] .rich-note-field") ?? [])
       .filter(field=>selection.range.intersectsNode(field))
       .map(field=>Number(field.closest<HTMLElement>("[data-notebook-row-index]")?.dataset.notebookRowIndex)));
+    rows.add(selection.start.row);
+    rows.add(selection.end.row);
+    return rows;
+  }
+  function includesBox(selection:NotebookTextRange,index:number){
+    return !!lines[index]?.box && (index!==selection.start.row || selection.from===0) &&
+      (index!==selection.end.row || !selection.end.beforeBox);
   }
   function noteRuns(line:Line) {
     return line.runs ?? [{text:line.text,size:line.size,bold:line.bold,italic:line.italic,color:line.color}];
@@ -408,13 +417,15 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     const rows=editableRange(selection);
     CSS.highlights?.set("notebook-text",new Highlight(selection.range));
     setSelectedBlanks([...rows].filter(index=>!lines[index].text));
+    setSelectedBoxes([...rows].filter(index=>includesBox(selection,index)));
     if(applyNative)requestAnimationFrame(()=>{
       if(textSelection.current!==selection || !selection.start.field.isConnected)return;
+      if(selection.start.beforeBox)selection.start.field.focus({preventScroll:true});
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(selection.range);
     });
   }
-  function replaceTextSelection(text:string){
+  function replaceTextSelection(text:string,incoming?:Line[]){
     const selection=textSelection.current;
     if(!selection)return;
     const {start,end,from,to}=selection;
@@ -422,17 +433,26 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     const before=sliceNoteRuns(noteRuns(first),0,from);
     const after=sliceNoteRuns(noteRuns(last),to,last.text.length);
     const chunks=text.split(/\r?\n/);
-    const template=first.text.length && from>0 || first.heading ? first : last;
-    const replacement=chunks.map((chunk,index)=>{
-      const current=index===0?template:blank("",template.box);
+    const template=first.text.length && from>0 || first.heading || !includesBox(selection,start.row) ? first : last;
+    const replacement:Line[]=chunks.map((chunk,index)=>{
+      const current=index===0 && includesBox(selection,start.row) && (start.row===end.row || includesBox(selection,end.row))
+        ? withoutChecklistBox(template) : index===0?template:blank("",template.box);
       const runs=[...(index===0?before:[]),...(chunk?[{text:chunk}]:[]),...(index===chunks.length-1?after:[])];
       return {...current,text:runs.map(run=>run.text).join(""),runs,done:false};
     });
+    if(incoming){
+      replacement.splice(0,replacement.length,
+        ...(before.length ? [{...first,text:before.map(run=>run.text).join(""),runs:before}] : []),
+        ...incoming,
+        ...(after.length || (last.box && !includesBox(selection,end.row))
+          ? [{...(includesBox(selection,end.row)?withoutChecklistBox(last):last),text:after.map(run=>run.text).join(""),runs:after}] : []));
+    }
     const selected=editableRange(selection);
     commit(lines.flatMap((line,index)=>index===start.row ? replacement : selected.has(index)?[]:[line]));
     clearTextSelection();
     window.getSelection()?.removeAllRanges();
-    focusLine(start.row+replacement.length-1,false,(chunks.length===1 ? from : 0)+(chunks.at(-1)?.length ?? 0));
+    if(incoming)focusLine(start.row+replacement.length-1,true);
+    else focusLine(start.row+replacement.length-1,false,(chunks.length===1 ? from : 0)+(chunks.at(-1)?.length ?? 0));
   }
   function formatTextSelection(command:string,value?:string,size?:number){
     const selection=textSelection.current;
@@ -454,9 +474,17 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     clearTextSelection();
     window.getSelection()?.removeAllRanges();
   }
-  function clipboardText(selection:NotebookTextRange) {
-    return [...editableRange(selection)].map(index=>lines[index].text.slice(
-      index===selection.start.row?selection.from:0,index===selection.end.row?selection.to:undefined)).join("\n");
+  function copyTextSelection(clipboard:DataTransfer,selection:NotebookTextRange) {
+    const selected=[...editableRange(selection)].sort((a,b)=>a-b).map(index=>{
+      const line=lines[index];
+      const from=index===selection.start.row ? selection.from : 0;
+      const to=index===selection.end.row ? selection.to : line.text.length;
+      const box=includesBox(selection,index);
+      return {...blank(line.text.slice(from,to),box),done:box && line.done,flag:box ? line.flag : undefined,
+        runs:sliceNoteRuns(noteRuns(line),from,to)};
+    });
+    if(selected.some(line=>line.box))copyNotebookLines(clipboard,selected);
+    else clipboard.setData("text/plain",selected.map(line=>line.text).join("\n"));
   }
   function removeBox(index:number){
     patch(index,withoutChecklistBox(lines[index]));
@@ -666,9 +694,10 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     if(line.mood || line.lesson || index===titleIndex)return null;
     const editableHeading=!lineAdornment && (!titled || !!columnHeader || index!==0) && !line.taskId && !line.picture && !noteAttachment(line.text);
     const selectableLine=selectionKey && !line.taskId && (!todoMode || !line.done) &&
-      (line.text || line.picture || line.heading || (line.plain && !line.box));
+      (line.box || line.text || line.picture || line.heading || line.plain);
     return <div className="notebook-text-row" key={index} style={{minHeight:line.height}}
       data-text-selected-empty={selectedBlanks.includes(index) || undefined}
+      data-text-selected-box={selectedBoxes.includes(index) || undefined}
       data-notebook-row-index={index} data-row-selected={selectedRow===index || undefined}
       data-row-target={rowTarget===index || undefined} data-notebook-todo={line.box || undefined} data-added-row={line.resizable || line.heading || line.height ? true : undefined} data-strong={line.moodStrong}
       data-task-id={selectableLine ? legacyNoteTodoId(selectionKey,index+selectionOffset) : undefined} onContextMenuCapture={event=>{
@@ -771,29 +800,32 @@ export default function PlannerNotepad({ value, onChange, onBlur, label, autoFoc
     }}
     onCopyCapture={event=>{
       if(!textSelection.current)return;
-      event.clipboardData.setData("text/plain",clipboardText(textSelection.current));
+      copyTextSelection(event.clipboardData,textSelection.current);
       event.preventDefault();event.stopPropagation();
     }}
     onCutCapture={event=>{
       if(!textSelection.current)return;
-      event.clipboardData.setData("text/plain",clipboardText(textSelection.current));
+      copyTextSelection(event.clipboardData,textSelection.current);
       event.preventDefault();event.stopPropagation();
       replaceTextSelection("");
     }}
     onPasteCapture={event=>{
+    const incoming=copiedNotebookLines && event.clipboardData.getData(notebookClipboardType)===copiedNotebookLines.token
+      ? copiedNotebookLines.lines.map(line=>({...line,columnHeading:undefined,box:(!line.plain && todoMode) || line.box})) : undefined;
     if(textSelection.current && !event.clipboardData.files.length){
       event.preventDefault();event.stopPropagation();
-      replaceTextSelection(event.clipboardData.getData("text/plain"));return;
+      replaceTextSelection(event.clipboardData.getData("text/plain"),incoming);return;
     }
-    if(!copiedNotebookLines || event.clipboardData.getData(notebookClipboardType)!==copiedNotebookLines.token)return;
+    if(!incoming)return;
     const source=(event.target as Element).closest<HTMLElement>("[data-notebook-row-index]");
     const row=source ? Number(source.dataset.notebookRowIndex) : -1;
     const insertAt=row>=0 ? row + (lines[row]?.text || lines[row]?.picture ? 1 : 0) : lines.length;
-    const incoming=copiedNotebookLines.lines.map(line=>({...line,columnHeading:undefined,box:(!line.plain && todoMode) || line.box}));
-    const next=[...lines.slice(0,insertAt),...incoming,...lines.slice(insertAt)];
+    const emptyRow=row>=0 && !lines[row]?.text && !lines[row]?.heading && !lines[row]?.taskId && !lines[row]?.picture;
+    const next=[...lines.slice(0,insertAt),...incoming,...lines.slice(insertAt+Number(emptyRow))];
     event.preventDefault();
     event.stopPropagation();
     commit(next);
+    focusLine(insertAt+incoming.length-1,true);
     if(serializeNoteLines(next).length<=10000)void onBlur();
   }} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void upload(Array.from(e.dataTransfer.files)); } }}>
     <div className="notepad-content">

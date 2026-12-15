@@ -112,6 +112,7 @@ import {
   closestCorners,
   pointerWithin,
   type DragEndEvent,
+  type DragMoveEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -131,6 +132,7 @@ import {
   Flag,
   Circle,
   Bell,
+  Bookmark,
   Clock3,
   GripVertical,
   Inbox,
@@ -161,7 +163,7 @@ import { withinCalendarDragLane } from "@/lib/calendar-interactions";
 import CategoryIcon from "./category-icon";
 import { lifeTabs, baseLifeTabs } from "@/lib/life-tabs";
 import type { LifeState } from "@/lib/life";
-import { applyTaskTemplate, type TaskTemplate } from "@/lib/task-templates";
+import { applyTaskTemplate, findAppointmentCore, type TaskTemplate } from "@/lib/task-templates";
 import { useDialog } from "./use-dialog";
 import { isTitleKey, typeTitle } from "./type-title";
 import type { AppState, Todo, ChatMessage, CalendarEvent } from "@/lib/types";
@@ -906,6 +908,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     [busy, setBusy] = useState(false);
   const [timedDrag,setTimedDrag]=useState(false);
   const [calendarDragPreview,setCalendarDragPreview]=useState<HTMLElement|null>(null);
+  const [calendarDragSlot,setCalendarDragSlot]=useState<{day:string;time:string}|null>(null);
   const [draggedImported,setDraggedImported]=useState<CalendarEvent|null>(null);
   const dragLane=useRef<string|null>(null);
   useDialog(
@@ -1388,9 +1391,11 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           const text=i===200 ? entry?.reason : i===201 ? entry?.conclusion : point===undefined ? "" : moodPointText(point);
           return text ? [{text,box:false}] : [];
         }
-        const line=readNoteLines(draft ?? state.dayNotes[key] ?? "")[Number(index)];
-        return line && !line.taskId && (line.text || line.picture || line.heading || line.lesson?.text)
-          ? [line.lesson ? {text:line.lesson.text,box:false} : line] : [];
+        const source=checklistSources.current.get(key);
+        const line=readNoteLines(source?.getText() ?? draft ?? state.dayNotes[key] ?? "")[Number(index)];
+        const box=!!line?.box || !!document.querySelector(`[data-notebook-todo][data-task-id="${window.CSS.escape(id)}"]`);
+        return line && !line.taskId && (box || line.text || line.picture || line.heading || line.lesson?.text)
+          ? [line.lesson ? {text:line.lesson.text,box:false} : {...line,box}] : [];
       });
       if(noteLines.length === selectedIds.length && noteLines.length) {
         e.preventDefault();
@@ -2033,14 +2038,14 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     setDragged(null);
     setDraggedImported(null);
     setCalendarDragPreview(null);
+    setCalendarDragSlot(null);
     dragLane.current=null;
     if (!over || active.id === over.id) return;
     if(active.data.current?.calendarEventId){
       const event=state.events.find(item=>item.id===active.data.current?.calendarEventId);
       const target=over.data.current;
       if(!event || !target?.day || (target.kind!=="timegrid" && target.kind!=="periodday"))return;
-      const grid=target.kind==="timegrid"?document.querySelector<HTMLElement>(`[data-day-grid="${target.day}"]`):null;
-      const time=grid?scheduleAt(dragStartMinute(active,activatorEvent,delta,grid.getBoundingClientRect().top,Number(grid.dataset.minuteHeight)||0.55)).time:undefined;
+      const time=calendarDragSchedule({active,over,activatorEvent,delta})?.time;
       await rescheduleImported(event,moveImportedEvent(event,target.day,time));
       return;
     }
@@ -2265,17 +2270,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     }
     if (over.data.current?.kind === "timegrid") {
       const day = over.data.current!.day as string;
-      const grid = document.querySelector(`[data-day-grid="${day}"]`);
-      if (grid && selectedIds.length > 1 && selectedIds.includes(source.id)) {
-        const change = scheduleAt(
-          dragStartMinute(
-            active,
-            activatorEvent,
-            delta,
-            grid.getBoundingClientRect().top,
-            Number((grid as HTMLElement).dataset.minuteHeight) || 0.55,
-          ),
-        );
+      const change=calendarDragSchedule({active,over,activatorEvent,delta},source.duration || 60);
+      if(!change)return;
+      if (selectedIds.length > 1 && selectedIds.includes(source.id)) {
         await batchUpdate(
           moveTaskGroup(
             state.todos.filter((t) => selectedIds.includes(t.id)),
@@ -2286,21 +2283,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         );
         return;
       }
-      if (grid)
-        await reschedule(
-          source,
-          scheduleAt(
-            dragStartMinute(
-              active,
-              activatorEvent,
-              delta,
-              grid.getBoundingClientRect().top,
-              Number((grid as HTMLElement).dataset.minuteHeight) || 0.55,
-            ),
-            source.duration || 60,
-          ),
-          day,
-        );
+      await reschedule(source,{time:change.time,duration:change.duration},day);
       return;
     }
     const target = state.todos.find((t) => t.id === over.id);
@@ -2546,6 +2529,17 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     blocked: Boolean(dragged || selected || dayPanel || planning || settings || newOpen || calendarEventEdit || calendarSettings || zoneEdit),
   });
 
+  const savedDragTasks=dragged
+    ? selectedIds.includes(dragged.id) ? state.todos.filter(todo=>selectedIds.includes(todo.id)) : [dragged]
+    : [];
+  const shownDragTasks=dragged && calendarDragSlot
+    ? moveTaskGroup(savedDragTasks,dragged,calendarDragSlot.day,calendarDragSlot.time) : savedDragTasks;
+  const shownImportedDrag=draggedImported && calendarDragSlot
+    ? moveImportedEvent(draggedImported,calendarDragSlot.day,calendarDragSlot.time) : draggedImported;
+  const syncCalendarDragSlot=(event:DragMoveEvent)=>{
+    const next=event.active.data.current?.timed?calendarDragSchedule(event):null;
+    setCalendarDragSlot(current=>current?.time===next?.time && current?.day===next?.day ? current : next);
+  };
   return (
     <div
       className={`app-shell ${selectionMode ? "area-selection-mode" : ""}`}
@@ -2799,7 +2793,9 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                 : null),
           );
         }}
-        onDragCancel={()=>{setDragged(null);setDraggedImported(null);setCalendarDragPreview(null);dragLane.current=null;}}
+        onDragMove={syncCalendarDragSlot}
+        onDragOver={syncCalendarDragSlot}
+        onDragCancel={()=>{setDragged(null);setDraggedImported(null);setCalendarDragPreview(null);setCalendarDragSlot(null);dragLane.current=null;}}
         onDragEnd={(event)=>{
           if (event.active.data.current?.kind === "life-tab") {
             if (event.over?.data.current?.kind === "life-tab")
@@ -3297,22 +3293,29 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           return {...transform,x,y:rect.top+(minute<360?1080:gridMinute(minute))*scale-activeNodeRect.top};
         }]}>
           {calendarDragPreview ? <div className="calendar-drag-copy timed-drag-group" inert
-            ref={node=>{node?.replaceChildren(calendarDragPreview);}} /> : dragged ? (
+            ref={node=>{
+              if(!node)return;
+              if(calendarDragPreview.parentNode!==node)node.replaceChildren(calendarDragPreview);
+              const caption=calendarDragPreview.querySelector<HTMLElement>(".calendar-time-caption");
+              if(caption){
+                caption.toggleAttribute("data-changing",!!calendarDragSlot);
+                caption.textContent=calendarDragSlot && shownImportedDrag ? importedAppointmentTimeLabel(shownImportedDrag) :
+                  calendarDragSlot && dragged ? appointmentTimeLabel(calendarDragSlot.time,Math.max(15,dragged.duration || 60)) :
+                  caption.dataset.originalCaption ?? "";
+              }
+            }} /> : dragged ? (
             <div
               className={`task-drag-group${timedDrag?" timed-drag-group":""}`}
               data-active-task-drag
               aria-label="Gezogene Aufgaben"
             >
-              {(selectedIds.includes(dragged.id)
-                ? state.todos.filter((t) => selectedIds.includes(t.id))
-                : [dragged]
-              ).map((todo) => (
+              {shownDragTasks.map((todo) => (
                 <div
                   key={todo.id}
                   className={`drag-group-item color-${todo.color || "green"}`}
                   style={taskColorStyle(todo.color)}
                 >
-                  {timedDrag && todo.time && <span className="calendar-time-caption">{appointmentTimeLabel(todo.time,todo.duration || 60)}</span>}
+                  {timedDrag && todo.time && <span className="calendar-time-caption" data-changing={!!calendarDragSlot || undefined}>{appointmentTimeLabel(todo.time,todo.duration || 60)}</span>}
                   <CategoryIcon id={todo.tags.find((tag)=>tag.startsWith("c:"))?.slice(2) || "todo"} size={14} /><span>{todo.title}</span>
                 </div>
               ))}
@@ -3320,7 +3323,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
           ) : draggedImported && <div className="task-drag-group timed-drag-group imported-drag-group">
             <div className="drag-group-item" style={{"--event-color":eventPresentation(draggedImported,
               state.connections.find(c=>c.id===draggedImported.connectionId)?.color).color} as React.CSSProperties}>
-              <span className="calendar-time-caption">{importedAppointmentTimeLabel(draggedImported)}</span>
+              <span className="calendar-time-caption" data-changing={!!calendarDragSlot || undefined}>{importedAppointmentTimeLabel(shownImportedDrag ?? draggedImported)}</span>
               <span>{draggedImported.title}</span>
             </div>
           </div>}
@@ -3828,6 +3831,8 @@ function copyCalendarDragBlock(target: Element) {
   const block=target.closest<HTMLElement>("article.timed-task,article.imported-timed-event");
   if(!block)return null;
   const copy=block.cloneNode(true) as HTMLElement;
+  const caption=copy.querySelector<HTMLElement>(".calendar-time-caption");
+  if(caption)caption.dataset.originalCaption=caption.textContent ?? "";
   const computed=getComputedStyle(block);
   for(const property of ["background-color","color","border-top-color","border-right-color","border-bottom-color",
     "border-left-color","border-radius","box-shadow","outline","outline-offset","opacity"]) {
@@ -3841,6 +3846,15 @@ function copyCalendarDragBlock(target: Element) {
   });
   Object.assign(copy.style,{top:"0",left:"0",width:"100%",height:"100%",margin:"0"});
   return copy;
+}
+
+function calendarDragSchedule({active,over,activatorEvent,delta}:Pick<DragMoveEvent,"active"|"over"|"activatorEvent"|"delta">,duration=60) {
+  const target=over?.data.current;
+  if(target?.kind!=="timegrid")return null;
+  const day=target.day as string;
+  const grid=document.querySelector<HTMLElement>(`[data-day-grid="${day}"]`);
+  if(!grid)return null;
+  return {day,...scheduleAt(dragStartMinute(active,activatorEvent,delta,grid.getBoundingClientRect().top,Number(grid.dataset.minuteHeight)||.55),duration)};
 }
 
 function Detail({
@@ -4007,7 +4021,7 @@ function Detail({
   const chooseTemplate=(row:TaskTemplate)=>{
     rememberDraft();
     const next=applyTaskTemplate(draft,row,preserveCalendarSlot||!isNew,useSuggestedDuration);
-    setDraft(next);setChosenTemplate(row.title);setTitleChoicesOpen(false);setTitleIndex(-1);
+    setDraft(next);setChosenTemplate(row.title);setTitleChoicesOpen(false);setTitleIndex(-1);setSelectedTitleText("");
   };
   const [repeatDays, setRepeatDays] = useState<number[]|null>(null),
     [repeatWeeks, setRepeatWeeks] = useState(8),
@@ -4052,6 +4066,7 @@ function Detail({
     importedFields.includes(field) ? true : undefined;
   const [ignoredTitleDetails,setIgnoredTitleDetails]=useState<ReadonlySet<string>>(()=>new Set());
   const [selectedTitleDetail,setSelectedTitleDetail]=useState<string|null>(null);
+  const [selectedTitleText,setSelectedTitleText]=useState("");
   const titleField=useRef<HTMLTextAreaElement>(null);
   const readTitle = (raw=draft.title) => {
     if((!isNew && raw===todo.title) || raw===chosenTemplate)return {
@@ -4084,7 +4099,23 @@ function Detail({
     repeatInterval!==null && recurrenceDate ? [(parseDate(recurrenceDate).getDay()+6)%7] : []);
   const recurrenceInterval=repeatInterval ?? recognized.repeatInterval;
   const titleHighlight=useRef<HTMLDivElement>(null);
-  const highlightedTitle=draft.title.slice(0,recognized.spans[0]?.start ?? draft.title.length);
+  const suggestionMark=findAppointmentCore(draft.title,draft.suggestionCore);
+  const canMarkSuggestion=selectedTitleText && !!findAppointmentCore(recognized.title,selectedTitleText);
+  const alreadyMarked=!!suggestionMark && (!selectedTitleText || !!findAppointmentCore(suggestionMark.text,selectedTitleText) &&
+    !!findAppointmentCore(selectedTitleText,suggestionMark.text));
+  const titleMarks=[
+    ...recognized.spans.map(span=>({...span,active:selectedTitleDetail===appointmentSpanKey(draft.title,span)})),
+    ...(suggestionMark && !recognized.spans.some(span=>span.start<suggestionMark.end && span.end>suggestionMark.start)
+      ? [{...suggestionMark,kind:"suggestion",active:false}] : []),
+  ].sort((a,b)=>a.start-b.start);
+  const markTitleSuggestion=()=>{
+    if(alreadyMarked)update({suggestionCore:undefined});
+    else if(canMarkSuggestion)update({suggestionCore:selectedTitleText});
+    setSelectedTitleText("");
+    setTitleChoicesOpen(false);
+    const field=titleField.current;
+    if(field)field.setSelectionRange(field.selectionEnd,field.selectionEnd);
+  };
   const extractTitle = (raw = draft.title) => {
     const categoryEntry = titleSuggestions && raw!==chosenTemplate ? parseQuadrant(raw) : undefined;
     const parsed = readTitle(raw);
@@ -4092,6 +4123,7 @@ function Detail({
     return {
       ...draft,
       title: parsed.title,
+      suggestionCore:findAppointmentCore(parsed.title,draft.suggestionCore)?.text,
       tags: categoryEntry?.quadrant ? withQuadrant(tags,categoryEntry.quadrant) : tags,
       location:
         parsed.location ||
@@ -4435,14 +4467,20 @@ function Detail({
             <TaskPicture todo={draft} editable />
             <TaskPersonAvatar todo={draft} />
             <div className="appointment-title-input">
-            {recognized.spans.length>0 && <div className="appointment-title-highlights" aria-hidden="true">
-              <div ref={titleHighlight}>{highlightedTitle}{recognized.spans.map((span,index)=>
-                <span key={span.start}><mark data-kind={span.kind} data-token-active={selectedTitleDetail===appointmentSpanKey(draft.title,span) || undefined}>{draft.title.slice(span.start,span.end)}</mark>
-                  {draft.title.slice(span.end,recognized.spans[index+1]?.start ?? draft.title.length)}</span>)}{"\n"}</div>
+            {titleMarks.length>0 && <div className="appointment-title-highlights" aria-hidden="true">
+              <div ref={titleHighlight}>{draft.title.slice(0,titleMarks[0].start)}{titleMarks.map((span,index)=>
+                <span key={span.start}><mark data-kind={span.kind} data-token-active={span.active || undefined}>{draft.title.slice(span.start,span.end)}</mark>
+                  {draft.title.slice(span.end,titleMarks[index+1]?.start ?? draft.title.length)}</span>)}{"\n"}</div>
             </div>}
             <textarea
               ref={titleField}
               onClick={event=>selectTitleDetail(event.currentTarget)}
+              onSelect={event=>{
+                const field=event.currentTarget;
+                const text=field.value.slice(field.selectionStart,field.selectionEnd).trim();
+                setSelectedTitleText(text);
+                if(text){setTitleChoicesOpen(false);setTitleIndex(-1);}
+              }}
               onScroll={event=>{if(titleHighlight.current)titleHighlight.current.style.transform=`translateY(${-event.currentTarget.scrollTop}px)`;}}
               data-initial-focus
               data-title-field
@@ -4531,6 +4569,10 @@ function Detail({
             />
             </div>
           </div>
+          {(canMarkSuggestion || alreadyMarked) && <button type="button" className="appointment-suggestion-mark"
+            aria-pressed={alreadyMarked} onMouseDown={event=>event.preventDefault()} onClick={markTitleSuggestion}>
+            <Bookmark size={14}/>{alreadyMarked ? "Vorschlagsmarkierung entfernen" : "Als Vorschlag markieren"}
+          </button>}
           {(recognized.time || recognized.plannedDate || recognized.duration || recognized.repeatDays.length>0) && (
             <div className="recognized-appointment" aria-label="Erkannte Terminangaben">
               {recognized.plannedDate && <span>{parseDate(recognized.plannedDate).toLocaleDateString("de-DE")}</span>}

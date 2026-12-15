@@ -8299,6 +8299,19 @@ body:has(.task-detail-backdrop:not(.is-closing)) .journal-layer .notebook-journa
   box-shadow:inset 0 0 0 1px color-mix(in srgb,#4c9667 78%,var(--surface));
   box-decoration-break:clone;
 }
+.appointment-title-highlights mark[data-kind="suggestion"] {
+  background:color-mix(in srgb,#6d91ce 20%,var(--surface));
+  box-shadow:inset 0 -2px #6d91ce;
+}
+.appointment-suggestion-mark {
+  display:inline-flex;align-items:center;gap:5px;margin:4px 0;padding:4px 7px;
+  border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);
+  font-size:12px;cursor:pointer;
+}
+.appointment-suggestion-mark:hover {background:var(--green-soft);}
+.notebook-text-row[data-text-selected-box] > .note-line > input[type="checkbox"] {
+  outline:2px solid #6d91ce;outline-offset:1px;border-radius:2px;
+}
 
 .calendar-search { position:relative; display:flex; align-items:center; gap:5px; min-width:0; }
 .calendar-search .search-field { min-width:0; }

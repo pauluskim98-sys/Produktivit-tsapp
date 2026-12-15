@@ -50,6 +50,24 @@ test("appointment suggestions count the last 14 days, retain two months, and cou
   assert.equal(suggestions[0].category,"");
 });
 
+test("a marked title fragment gathers matching titles and is retained when reused",()=>{
+  const rows=[
+    {id:"1",title:"Studio: Kraft (A) morgens",createdAt:"2026-09-10T10:00:00Z",settings:{suggestionCore:"Kraft (A)"}},
+    {id:"2",title:"KRAFT (A) – Rücken",createdAt:"2026-12-01T10:00:00Z",settings:{}},
+    {id:"3",title:"Training Kraft (A)",createdAt:"2026-12-02T10:00:00Z",seriesId:"r",settings:{suggestionCore:"Kraft (A)"}},
+    {id:"4",title:"Training Kraft (A) später",createdAt:"2026-12-02T10:00:00Z",seriesId:"r",settings:{}},
+    {id:"5",title:"Krafttraining",createdAt:"2026-12-09T10:00:00Z",settings:{}},
+  ];
+  const suggestions=appointmentTemplates(rows,new Date("2026-12-11T12:00:00Z"));
+  assert.deepEqual(suggestions.map(row=>[row.title,row.uses]),[["Kraft (A)",2],["Krafttraining",1]]);
+  const reused=applyTaskTemplate(task,suggestions[0],true);
+  assert.equal(reused.title,"Kraft (A)");
+  assert.equal(reused.suggestionCore,"Kraft (A)");
+  assert.equal(validTodo({...reused,title:"Kraft (A) – Schultern"}).suggestionCore,"Kraft (A)");
+  assert.equal(validTodo({...reused,title:"Ein anderer Termin"}).suggestionCore,undefined);
+  assert.equal(appointmentTemplates([rows[0],rows[1]],new Date("2026-12-11T12:00:00Z"))[0].title,"Kraft (A)");
+});
+
 test("appointment suggestions reuse only title, color, location and travel for a drawn slot",()=>{
   const result=applyTaskTemplate(task,{category:"learning",title:"Lernen",uses:2,source:"appointment",
     settings:{...settings,deadline:"2026-10-02",location:"Bibliothek",travelBefore:20,travelAfter:15,travelMode:"bike",

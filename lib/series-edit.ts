@@ -1,7 +1,9 @@
 import type { Todo } from "./types";
 import { addDays, dateKey, parseDate } from "./dates.ts";
+import { findAppointmentCore } from "./task-templates.ts";
 const fields = [
   "title",
+  "suggestionCore",
   "description",
   "descriptionRuns",
   "notes",
@@ -57,5 +59,6 @@ export function applySeriesEdit(
       );
     }
   }
+  if(result.suggestionCore)result.suggestionCore=findAppointmentCore(result.title,result.suggestionCore)?.text;
   return result;
 }

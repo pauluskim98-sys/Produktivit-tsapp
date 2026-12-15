@@ -147,6 +147,7 @@ db.prepare("INSERT OR IGNORE INTO User (id,name,createdAt) VALUES (?,?,?)").run(
 );
 for (const [name, definition] of [
   ["location", "TEXT NOT NULL DEFAULT ''"],
+  ["suggestionCore", "TEXT NOT NULL DEFAULT ''"],
   ["travelMode", "TEXT NOT NULL DEFAULT ''"],
   ["travelBefore", "INTEGER NOT NULL DEFAULT 0"],
   ["travelAfter", "INTEGER NOT NULL DEFAULT 0"],
@@ -177,12 +178,13 @@ export function getTodos(): Todo[] {
         "SELECT * FROM Todo WHERE userId = ? ORDER BY position, createdAt",
       )
       .all(USER) as unknown as (Omit<Todo,"descriptionRuns"> & {descriptionRuns:string})[]
-  ).map(({descriptionRuns: encoded, ...t}) => {
+  ).map(({descriptionRuns: encoded, suggestionCore, ...t}) => {
     let descriptionRuns: Todo["descriptionRuns"];
     try { descriptionRuns=validNoteRuns(JSON.parse(encoded),t.description); } catch {}
     return {
       ...t,
       ...(descriptionRuns ? {descriptionRuns} : {}),
+      ...(suggestionCore ? {suggestionCore} : {}),
       done: Boolean(t.done),
       reminder: Boolean(t.reminder),
       reminderMinutes: storedReminderMinutes(Number(t.reminder)),
@@ -216,8 +218,8 @@ export function rememberAppointmentTemplate(t:Todo) {
 
 export function putTodo(t: Todo) {
   db.prepare(
-    `INSERT INTO Todo (id,userId,title,description,notes,done,priority,plannedDate,time,deadline,duration,position,createdAt,color,reminder,seriesId,location,travelBefore,travelAfter,travelMode,descriptionRuns) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,notes=excluded.notes,done=excluded.done,priority=excluded.priority,plannedDate=excluded.plannedDate,time=excluded.time,deadline=excluded.deadline,duration=excluded.duration,position=excluded.position,color=excluded.color,reminder=excluded.reminder,seriesId=excluded.seriesId,location=excluded.location,travelBefore=excluded.travelBefore,travelAfter=excluded.travelAfter,travelMode=excluded.travelMode,descriptionRuns=excluded.descriptionRuns`,
+    `INSERT INTO Todo (id,userId,title,description,notes,done,priority,plannedDate,time,deadline,duration,position,createdAt,color,reminder,seriesId,location,travelBefore,travelAfter,travelMode,descriptionRuns,suggestionCore) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,notes=excluded.notes,done=excluded.done,priority=excluded.priority,plannedDate=excluded.plannedDate,time=excluded.time,deadline=excluded.deadline,duration=excluded.duration,position=excluded.position,color=excluded.color,reminder=excluded.reminder,seriesId=excluded.seriesId,location=excluded.location,travelBefore=excluded.travelBefore,travelAfter=excluded.travelAfter,travelMode=excluded.travelMode,descriptionRuns=excluded.descriptionRuns,suggestionCore=excluded.suggestionCore`,
   ).run(
     t.id,
     USER,
@@ -240,6 +242,7 @@ export function putTodo(t: Todo) {
     t.travelAfter || 0,
     t.travelMode || "",
     JSON.stringify(validNoteRuns(t.descriptionRuns,t.description) || []),
+    t.suggestionCore || "",
   );
   rememberAppointmentTemplate(t);
   db.prepare("DELETE FROM Subtask WHERE todoId = ?").run(t.id);
