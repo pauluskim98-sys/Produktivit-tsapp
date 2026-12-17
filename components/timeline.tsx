@@ -19,7 +19,7 @@ import type { Todo, CalendarEvent } from "@/lib/types";
 import { zoneOccurs, type CalendarZone } from "@/lib/calendar-zones";
 import { eventFlag, taskColorStyle, taskFlag, taskPriority } from "@/lib/task-colors";
 import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
-import { dateKey, addDays } from "@/lib/dates";
+import { calendarEventStartDay, dateKey, addDays, futureAppointmentDistance } from "@/lib/dates";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
 import { eventTimeBlocks, resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
 import {
@@ -221,7 +221,7 @@ function ImportedTimedEvent({event,block,day,start,end,lane,lanes,scale,color,se
       opacity:isDragging?0:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
     <span className="calendar-time-caption" data-changing={!!preview || undefined}>{timing}</span>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
-      title={`${event.title}\n${timing}\n${event.location}`}>
+      title={[event.title,timing,event.location,futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}>
       <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
     </button>
     <span className="appointment-pause-strip" data-pause-task={event.id} title="Für eine Pause ziehen und „Pause“ eingeben" />
@@ -504,7 +504,8 @@ function TimedTask({
         "--calendar-group-color":todo.calendarGroupColor,
       } as React.CSSProperties}
       data-task-id={todo.id}
-      title={`${todo.title || "Termin ohne Titel"}\n${appointmentTimeLabel(todo.time,todo.duration || 60,endText)}`}
+      title={[todo.title || "Termin ohne Titel",appointmentTimeLabel(todo.time,todo.duration || 60,endText),
+        futureAppointmentDistance(todo.plannedDate)].filter(Boolean).join("\n")}
     >
       <span className="calendar-time-caption" data-changing={!!preview || undefined}>
         {appointmentTimeLabel(shown.time,shown.duration || 60)}
@@ -709,7 +710,7 @@ function TimeColumn({
               data-task-flag={taskFlag(taskPriority(t))}
               style={{...taskColorStyle(t.color),"--calendar-group-color":t.calendarGroupColor} as React.CSSProperties}
               onClick={() => onOpen(t.id)}
-              title={`${t.time} · ${t.title}`}
+              title={[`${t.time} · ${t.title}`,futureAppointmentDistance(t.plannedDate)].filter(Boolean).join("\n")}
             >
               <TaskPersonAvatar todo={t} small />
               <TaskPicture todo={t} />
@@ -731,7 +732,7 @@ function TimeColumn({
               data-task-flag={eventFlag(e)}
               data-task-id={e.id}
               onClick={() => onEvent(e)}
-              title={`${e.title}\n${new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}\n${e.location}`}
+              title={[e.title,importedAppointmentTimeLabel(e),e.location,futureAppointmentDistance(calendarEventStartDay(e))].filter(Boolean).join("\n")}
             >
               {e.title}
             </button>
@@ -740,7 +741,9 @@ function TimeColumn({
           ))}
       </div>
       {layout.map((item) =>
-        item.unscheduled ? <div key={item.id} className="untimed-calendar-stack" aria-label="Tagesaufgaben ohne Uhrzeit" style={{top:gridMinute(item.start)*scale,height:(item.end-item.start)*scale,left:`calc(${(item.lane/item.lanes)*100}% + 2px)`,width:`calc(${100/item.lanes}% - 5px)`}}>{item.unscheduled.map((todo)=><PeriodTask key={todo.id} todo={todo} compact onOpen={onOpen} onToggle={onToggle} onImportance={onImportance?(important)=>onImportance(todo,important):undefined}/>)}</div> : item.todo ? (
+        item.unscheduled ? <div key={item.id} className="untimed-calendar-stack" aria-label="Tagesaufgaben ohne Uhrzeit" style={{top:gridMinute(item.start)*scale,height:(item.end-item.start)*scale,left:`calc(${(item.lane/item.lanes)*100}% + 2px)`,width:`calc(${100/item.lanes}% - 5px)`}}>{item.unscheduled.map((todo)=><PeriodTask key={todo.id} todo={todo} compact
+          detail={[todo.title,futureAppointmentDistance(day)].filter(Boolean).join("\n")} onOpen={onOpen} onToggle={onToggle}
+          onImportance={onImportance?(important)=>onImportance(todo,important):undefined}/>)}</div> : item.todo ? (
           <TimedTask
             key={item.id}
             todo={item.todo}

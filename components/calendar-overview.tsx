@@ -5,7 +5,7 @@ import { useDroppable, useDraggable } from "@dnd-kit/core";
 import type { CalendarEvent, Todo } from "@/lib/types";
 import { eventsForDay } from "@/lib/day-assessment";
 import { eventBlockTitle, eventPresentation } from "@/lib/subjects";
-import { dateKey, parseDate } from "@/lib/dates";
+import { calendarEventStartDay, dateKey, futureAppointmentDistance, parseDate } from "@/lib/dates";
 import { periodRange, type CalendarPointer } from "@/lib/calendar-interactions";
 import PeriodTask from "./period-task";
 import { eventFlag, taskFlag, taskPriority, TASK_COLOR_HEX } from "@/lib/task-colors";
@@ -133,6 +133,8 @@ function DateCell({
   });
   const hasDayPreview=compact || !props.large;
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const today = dateKey(new Date());
+  const dayDistance = futureAppointmentDistance(day, today);
   const own = props.todos.filter((t) => taskDay(t) === day);
   const all = [
     ...own.map((t) => ({
@@ -140,6 +142,7 @@ function DateCell({
       title: t.title,
       time: t.time,
       color: t.calendarGroupColor || TASK_COLOR_HEX[t.color || "green"],
+      distance: dayDistance,
       detail: `${t.title}${t.time ? `\n${t.time} · ${t.duration || 60} Min.` : ""}${t.description ? `\n${t.description}` : ""}`,
       todo: t,
       imported:undefined,
@@ -149,6 +152,7 @@ function DateCell({
     ...eventsForDay(props.events, day).map((e) => ({
       id: e.id,
       title: e.title,
+      distance: futureAppointmentDistance(calendarEventStartDay(e), today),
       detail: `${e.title}\n${e.allDay ? "Ganztägig" : `${new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`}${e.location ? `\n${e.location}` : ""}`,
       time: e.allDay
         ? ""
@@ -194,7 +198,7 @@ function DateCell({
   const showTip=(element:HTMLElement)=>{
     if(!hasDayPreview || !all.length)return;
     const rect=element.getBoundingClientRect();
-    const height=Math.min(window.innerHeight*.65,32+all.length*24);
+    const height=Math.min(window.innerHeight*.65,32+all.reduce((total,entry)=>total+(entry.distance ? 36 : 24),0));
     setTip({
       x:Math.max(8,Math.min(window.innerWidth-292,rect.left)),
       y:Math.max(8,Math.min(window.innerHeight-height-8,rect.bottom+5)),
@@ -208,7 +212,7 @@ function DateCell({
       title={moodTitle}
       style={moodDetail?{"--mood-color":moodDetail.color} as React.CSSProperties:undefined}
       data-task-flag={all.some((entry)=>entry.flag==="red")?"red":all.some((entry)=>entry.flag==="yellow")?"yellow":undefined}
-      className={`mini-date ${isOver ? "mini-date-over" : ""} ${day === dateKey(new Date()) ? "is-today" : ""}`}
+      className={`mini-date ${isOver ? "mini-date-over" : ""} ${day === today ? "is-today" : ""}`}
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest("button")) props.onPick(day);
       }}
@@ -262,7 +266,7 @@ function DateCell({
                 key={e.id}
                 compact
                 abbreviated
-                detail={e.detail}
+                detail={[e.detail,e.distance].filter(Boolean).join("\n")}
                 selectionIds={e.taskIds}
                 todo={e.todo}
                 onOpen={props.onOpen || (() => {})}
@@ -279,7 +283,7 @@ function DateCell({
                 data-optional-event={e.imported?.optional || undefined}
                 style={{"--event-color":e.color} as React.CSSProperties}
                 key={e.id}
-                title={e.detail}
+                title={[e.detail,e.distance].filter(Boolean).join("\n")}
               >
                 <i style={{ background: e.color }} />
 
@@ -308,7 +312,9 @@ function DateCell({
               <div key={e.id}>
                 <i style={{ background: e.color }} />
                 <time>{e.time || (e.imported?.allDay ? "Ganztägig" : "")}</time>
-                <span>{e.title || "Termin ohne Titel"}</span>
+                <span>{e.title || "Termin ohne Titel"}
+                  {e.distance && <small className="calendar-hover-distance">{e.distance}</small>}
+                </span>
               </div>
             ))}
           </div>,
@@ -345,7 +351,7 @@ function TaskDot({
       data-task-id={first.id}
       data-task-ids={JSON.stringify(tasks.map((t) => t.id))}
       aria-label={`${day}: ${tasks.map((t) => t.title).join(" · ")}`}
-      title={tasks.map((t) => t.title).join("\n")}
+      title={[...tasks.map((t) => t.title),futureAppointmentDistance(day)].filter(Boolean).join("\n")}
       style={{ touchAction: "none", opacity: drag.isDragging ? 0.4 : 1 }}
       onClick={(event) => {
         event.stopPropagation();

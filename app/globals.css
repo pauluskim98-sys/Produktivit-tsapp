@@ -4307,6 +4307,9 @@ code {
   color: var(--muted);
   white-space: nowrap;
 }
+.calendar-hover-distance {display:block;color:var(--muted);font-size:inherit;}
+.lifemap-notes-frame .year-hover-card,
+.lifemap-notes-frame .year-hover-card * {visibility:visible;}
 .period-overview {
   flex: 0 0 auto;
   max-height: none;

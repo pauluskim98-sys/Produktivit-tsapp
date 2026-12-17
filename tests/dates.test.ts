@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addDays,
   dateKey,
+  futureAppointmentDistance,
   isDateKey,
   journalDayHeading,
   monday,
@@ -28,6 +29,15 @@ test("Kalendertage bleiben bei Sommerzeitwechsel stabil", () => {
   assert.ok(isDateKey("2028-02-29"));
   assert.ok(!isDateKey("2026-02-29"));
   assert.ok(!isDateKey("2026-13-01"));
+});
+
+test("calendar hover counts down only beyond two weeks, including DST and year boundaries",()=>{
+  assert.equal(futureAppointmentDistance("2026-12-29","2026-12-15"),"");
+  assert.equal(futureAppointmentDistance("2026-12-30","2026-12-15"),"in 2 Wochen und 1 Tag");
+  assert.equal(futureAppointmentDistance("2027-01-05","2026-12-15"),"in 3 Wochen");
+  assert.equal(futureAppointmentDistance("2026-04-14","2026-03-28"),"in 2 Wochen und 3 Tagen");
+  assert.equal(futureAppointmentDistance("2026-11-19","2026-12-15"),"");
+  assert.equal(futureAppointmentDistance(null,"2026-12-15"),"");
 });
 
 test("journal headings give a weekday and relative calendar week", () => {

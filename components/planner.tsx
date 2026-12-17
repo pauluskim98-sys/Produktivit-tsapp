@@ -167,7 +167,7 @@ import { applyTaskTemplate, findAppointmentCore, type TaskTemplate } from "@/lib
 import { useDialog } from "./use-dialog";
 import { isTitleKey, typeTitle } from "./type-title";
 import type { AppState, Todo, ChatMessage, CalendarEvent } from "@/lib/types";
-import { addDays, dateKey, monday, parseDate, weekNumber } from "@/lib/dates";
+import { addDays, calendarEventStartDay, dateKey, futureAppointmentDistance, monday, parseDate, weekNumber } from "@/lib/dates";
 const DAYS = [
   "Montag",
   "Dienstag",
@@ -3102,6 +3102,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                         <div key={event.id} className="optional-event-row" data-optional-event={event.optional || undefined}>
                         <button
                           className="calendar-event"
+                          title={[event.title,"Ganztägig",futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}
                           style={
                             {
                               "--event-color": eventPresentation(

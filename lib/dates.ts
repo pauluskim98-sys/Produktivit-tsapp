@@ -28,8 +28,24 @@ export function isDateKey(value: unknown): value is string {
   return !Number.isNaN(d.getTime()) && dateKey(d) === value;
 }
 
+function calendarDayDistance(day: string, today: string) {
+  return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+}
+
 export function relativeCalendarDay(day: string, today: string): string {
-  const days = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  return formatRelativeCalendarDays(calendarDayDistance(day, today));
+}
+
+export function futureAppointmentDistance(day: string | null, today = dateKey(new Date())): string {
+  const days = day ? calendarDayDistance(day, today) : NaN;
+  return days > 14 ? formatRelativeCalendarDays(days) : "";
+}
+
+export function calendarEventStartDay(event: { start: string; allDay: boolean }): string {
+  return event.allDay ? event.start.slice(0, 10) : dateKey(new Date(event.start));
+}
+
+function formatRelativeCalendarDays(days: number): string {
   if (!Number.isFinite(days)) return "";
   if (days === 0) return "Heute";
   if (days === 1) return "Morgen";
