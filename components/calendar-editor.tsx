@@ -11,6 +11,7 @@ import CalendarGroups, { type EventType } from "./calendar-groups";
 import { addDays, dateKey, parseDate } from "@/lib/dates";
 import { readEventDetails, type EventSchedule } from "@/lib/calendar/event-edit";
 import AppointmentScopeDialog from "./appointment-scope-dialog";
+import { importedEventDisplayTitle } from "@/lib/subjects";
 
 async function request(body:unknown) {
   const r=await fetch("/api/calendar-edit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -52,7 +53,8 @@ export function CalendarOptions({connection,onRefresh,onClose,anchor}:{connectio
 
 export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOnly=false,matchesWeekday=false,timeZone,pendingSchedule,getAnchor}:{event:CalendarEvent;connection?:CalendarConnection;onClose:()=>void;onRefresh:()=>Promise<void>;deleteOnly?:boolean;matchesWeekday?:boolean;timeZone:string;pendingSchedule?:EventSchedule;getAnchor?:()=>CalendarPointer|null}) {
   const originalColor=event.color||connection?.color||"#557caa";
-  const [title,setTitle]=useState(event.title), [color,setColor]=useState(originalColor), [deleting,setDeleting]=useState(deleteOnly), [busy,setBusy]=useState(false), [error,setError]=useState("");
+  const displayTitle=importedEventDisplayTitle(event.title);
+  const [title,setTitle]=useState(displayTitle), [color,setColor]=useState(originalColor), [deleting,setDeleting]=useState(deleteOnly), [busy,setBusy]=useState(false), [error,setError]=useState("");
   const [confirming,setConfirming]=useState(!deleteOnly && !!pendingSchedule);
   const [editorAnchor]=useState(()=>getAnchor?.());
   const [choiceAnchor,setChoiceAnchor]=useState(editorAnchor);
@@ -84,7 +86,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
   const [description,setDescription]=useState(event.description),[location,setLocation]=useState(event.location);
   const changedTime=editableStart(event)!==start || editableEnd(event)!==end || event.allDay!==allDay;
   const changedDetails=changedTime || description!==event.description || location!==event.location;
-  const changedTitle=title.trim()!==event.title;
+  const changedTitle=title.trim()!==displayTitle;
   const changedColor=color!==originalColor;
   useDialog(!choosing,`imported:${event.id}`,panel);
   async function apply(hidden:boolean,target:"event"|"series"|"weekday"="event"){
@@ -109,7 +111,7 @@ export function CalendarEventEditor({event,connection,onClose,onRefresh,deleteOn
     if(relatedScope){setChoiceAnchor(getAnchor?.());setConfirming(true);return;}
     void apply(false).catch(cause=>setError((cause as Error).message));
   }
-  if(choosing && relatedScope!==undefined)return <AppointmentScopeDialog title={event.title} anchor={choiceAnchor}
+  if(choosing && relatedScope!==undefined)return <AppointmentScopeDialog title={displayTitle} anchor={choiceAnchor}
     deleting={deleting} allLabel={relatedScope ? relatedLabel : undefined}
     onChoose={all=>apply(deleting,all && relatedScope ? relatedScope : "event")}
     onClose={()=>{

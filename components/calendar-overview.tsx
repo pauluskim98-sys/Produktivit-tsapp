@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useDroppable, useDraggable } from "@dnd-kit/core";
 import type { CalendarEvent, Todo } from "@/lib/types";
 import { eventsForDay } from "@/lib/day-assessment";
-import { eventBlockTitle, eventPresentation } from "@/lib/subjects";
+import { eventBlockTitle, eventPresentation, importedEventDisplayTitle } from "@/lib/subjects";
 import { calendarEventStartDay, dateKey, futureAppointmentDistance, parseDate } from "@/lib/dates";
 import { periodRange, type CalendarPointer } from "@/lib/calendar-interactions";
 import PeriodTask from "./period-task";
@@ -151,9 +151,9 @@ function DateCell({
     })),
     ...eventsForDay(props.events, day).map((e) => ({
       id: e.id,
-      title: e.title,
+      title: importedEventDisplayTitle(e.title),
       distance: futureAppointmentDistance(calendarEventStartDay(e), today),
-      detail: `${e.title}\n${e.allDay ? "Ganztägig" : `${new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`}${e.location ? `\n${e.location}` : ""}`,
+      detail: `${importedEventDisplayTitle(e.title)}\n${e.allDay ? "Ganztägig" : `${new Date(e.start).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.end).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`}${e.location ? `\n${e.location}` : ""}`,
       time: e.allDay
         ? ""
         : new Date(e.start).toLocaleTimeString("de-DE", {

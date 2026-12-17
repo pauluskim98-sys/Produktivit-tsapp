@@ -18,7 +18,7 @@ import { moodPresentation, type NotebookMood } from "@/lib/notebook-layout";
 import type { Todo, CalendarEvent } from "@/lib/types";
 import { zoneOccurs, type CalendarZone } from "@/lib/calendar-zones";
 import { eventFlag, taskColorStyle, taskFlag, taskPriority } from "@/lib/task-colors";
-import { eventPresentation, eventBlockTitle } from "@/lib/subjects";
+import { eventPresentation, eventBlockTitle, importedEventDisplayTitle } from "@/lib/subjects";
 import { calendarEventStartDay, dateKey, addDays, futureAppointmentDistance } from "@/lib/dates";
 import type { CalendarPointer } from "@/lib/calendar-interactions";
 import { eventTimeBlocks, resizeImportedEvent, type EventSchedule } from "@/lib/calendar/event-edit";
@@ -172,7 +172,7 @@ function ImportedTimedEvent({event,block,day,start,end,lane,lanes,scale,color,se
   }
   function handle(edge:"start"|"end"){
     return <button type="button" className={`resize-handle resize-${edge}`} disabled={saving}
-      aria-label={`${edge==="start"?"Beginn":"Ende"} von ${event.title} ändern`}
+      aria-label={`${edge==="start"?"Beginn":"Ende"} von ${importedEventDisplayTitle(event.title)} ändern`}
       title="Ziehen oder Pfeiltasten: 15-Minuten-Schritte"
       onPointerDown={pointer=>{
         if(pointer.button!==0)return;
@@ -221,8 +221,8 @@ function ImportedTimedEvent({event,block,day,start,end,lane,lanes,scale,color,se
       opacity:isDragging?0:undefined,"--event-color":color,borderLeftColor:color} as React.CSSProperties}>
     <span className="calendar-time-caption" data-changing={!!preview || undefined}>{timing}</span>
     <button type="button" className="imported-event-title" {...attributes} {...listeners} onClick={()=>onOpen(event)}
-      title={[event.title,timing,event.location,futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}>
-      <FitTitle>{eventBlockTitle(event.title)}</FitTitle>
+      title={[importedEventDisplayTitle(event.title),timing,event.location,futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}>
+      <FitTitle>{eventBlockTitle(importedEventDisplayTitle(event.title))}</FitTitle>
     </button>
     <span className="appointment-pause-strip" data-pause-task={event.id} title="Für eine Pause ziehen und „Pause“ eingeben" />
     {event.optional ? <AttendanceCheck event={event} onAttend={onAttend}/> : <>
@@ -732,9 +732,9 @@ function TimeColumn({
               data-task-flag={eventFlag(e)}
               data-task-id={e.id}
               onClick={() => onEvent(e)}
-              title={[e.title,importedAppointmentTimeLabel(e),e.location,futureAppointmentDistance(calendarEventStartDay(e))].filter(Boolean).join("\n")}
+              title={[importedEventDisplayTitle(e.title),importedAppointmentTimeLabel(e),e.location,futureAppointmentDistance(calendarEventStartDay(e))].filter(Boolean).join("\n")}
             >
-              {e.title}
+              {importedEventDisplayTitle(e.title)}
             </button>
             {e.optional && <AttendanceCheck event={e} onAttend={onEventAttend}/>}
             </div>

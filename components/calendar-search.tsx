@@ -4,6 +4,7 @@ import { ArrowUpRight, Flag, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { dateKey, isDateKey, parseDate, relativeCalendarDay } from "@/lib/dates";
 import { taskDay } from "@/lib/planner-day";
+import { importedEventDisplayTitle } from "@/lib/subjects";
 import { eventFlag, taskPriority } from "@/lib/task-colors";
 import type { CalendarConnection, CalendarEvent, Todo } from "@/lib/types";
 
@@ -55,10 +56,10 @@ export default function CalendarSearch({inputRef, query, onQuery, todos, events,
       ...events.map(event=>{
         const timestamp=new Date(event.start);
         return {
-          id:event.id,title:event.title,day:event.allDay ? event.start.slice(0,10) : dateKey(timestamp),
+          id:event.id,title:importedEventDisplayTitle(event.title),day:event.allDay ? event.start.slice(0,10) : dateKey(timestamp),
           time:event.allDay ? "" : timestamp.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}),
           calendar:names.get(event.connectionId) ?? "Importierter Kalender",
-          searchable:[event.originalTitle,event.location,event.description].filter(Boolean).join(" "),
+          searchable:[event.title,event.originalTitle,event.location,event.description].filter(Boolean).join(" "),
           high:eventFlag(event)==="red",
           upcoming:event.allDay ? event.end.slice(0,10)>today : timestamp>=now,
           event,

@@ -66,3 +66,8 @@ export function eventBlockTitle(title: string) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export function importedEventDisplayTitle(title: string) {
+  // Timetable feeds prefix course titles with a five-digit course and four-digit section number.
+  return title.replace(/^\s*\d{5}\.\d{4}\s+(?=\S)/, "");
+}

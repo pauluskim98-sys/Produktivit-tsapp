@@ -7,7 +7,7 @@ import { totalDuration } from "@/lib/schedule";
 import { useDraggable } from "@dnd-kit/core";
 import { periodRange } from "@/lib/calendar-interactions";
 import { eventFlag } from "@/lib/task-colors";
-import { eventPresentation } from "@/lib/subjects";
+import { eventPresentation, importedEventDisplayTitle } from "@/lib/subjects";
 import { CalendarOverview } from "./calendar-overview";
 import type { Todo } from "@/lib/types";
 import { useEffect, useRef, useState } from "react";
@@ -254,7 +254,7 @@ export default function DayPanel({
               ).color,
             } as React.CSSProperties}
           >
-            <strong>{e.title}</strong>
+            <strong>{importedEventDisplayTitle(e.title)}</strong>
             <span>
               {e.allDay
                 ? "Ganztägig"

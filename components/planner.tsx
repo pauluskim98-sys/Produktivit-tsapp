@@ -94,7 +94,7 @@ import {
   placeCalendarEditor,
   type CalendarPointer,
 } from "@/lib/calendar-interactions";
-import { eventPresentation } from "@/lib/subjects";
+import { eventPresentation, importedEventDisplayTitle } from "@/lib/subjects";
 import AiPlanner, { AiConnection } from "./ai-planner";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAnchoredCalendarPanel } from "./use-anchored-calendar-panel";
@@ -1847,7 +1847,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
         const scope=await resolveImportedSeries(event,state.events,calendarTimeZone);
         const key=event.connectionId+":"+(event.seriesId || calendarWeekdayKey(event,calendarTimeZone)?.key || event.id);
         if(scope && updated.has(key))continue;
-        const all=scope ? await askSeries(event.title) : false;
+        const all=scope ? await askSeries(importedEventDisplayTitle(event.title)) : false;
         if(all===null)return;
         await api("/api/calendar-edit",{action:all?"edit-series":"event",id:event.connectionId,eventId:event.id,
           scope:all?scope:"event",color:TASK_COLOR_HEX[color],timeZone:calendarTimeZone});
@@ -1933,7 +1933,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
     for(const {event,scope} of imported){
       if(!scope || importedGroups.has(groupKey(event)))continue;
       const key=groupKey(event);
-      const all=await askSeries(event.title,true,imported.filter(item=>item.scope && groupKey(item.event)===key).length>1);
+      const all=await askSeries(importedEventDisplayTitle(event.title),true,imported.filter(item=>item.scope && groupKey(item.event)===key).length>1);
       if(all===null)return;
       importedGroups.set(key,all);
     }
@@ -3102,7 +3102,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                         <div key={event.id} className="optional-event-row" data-optional-event={event.optional || undefined}>
                         <button
                           className="calendar-event"
-                          title={[event.title,"Ganztägig",futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}
+                          title={[importedEventDisplayTitle(event.title),"Ganztägig",futureAppointmentDistance(calendarEventStartDay(event))].filter(Boolean).join("\n")}
                           style={
                             {
                               "--event-color": eventPresentation(
@@ -3117,7 +3117,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
                           data-task-flag={eventFlag(event)}
                           data-task-id={event.id}
                         >
-                          {event.title}
+                          {importedEventDisplayTitle(event.title)}
                         </button>
                         {event.optional && <AttendanceCheck event={event} onAttend={item=>void setImportedOptional(item,false)}/>}
                         </div>
@@ -3325,7 +3325,7 @@ export default function Planner({privateAccount=false}:{privateAccount?:boolean}
             <div className="drag-group-item" style={{"--event-color":eventPresentation(draggedImported,
               state.connections.find(c=>c.id===draggedImported.connectionId)?.color).color} as React.CSSProperties}>
               <span className="calendar-time-caption" data-changing={!!calendarDragSlot || undefined}>{importedAppointmentTimeLabel(shownImportedDrag ?? draggedImported)}</span>
-              <span>{draggedImported.title}</span>
+              <span>{importedEventDisplayTitle(draggedImported.title)}</span>
             </div>
           </div>}
         </DragOverlay>
